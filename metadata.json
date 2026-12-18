@@ -1,0 +1,6 @@
+{
+  "name": "LumaSnap Studio",
+  "description": "Nền tảng chỉnh sửa ảnh làm đẹp AI siêu tốc: làm mịn da, tăng độ phân giải HD/4K, tích hợp Camera trực tiếp, Nhật ký ảnh và xuất video 60fps cực nét.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
