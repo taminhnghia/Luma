@@ -48,6 +48,7 @@ export interface ReshapeConfig {
 
 export type BackdropStyleId =
   | "none"
+  | "transparent"
   | "studio_dark"
   | "studio_cream"
   | "sunset_glow"
@@ -55,6 +56,14 @@ export type BackdropStyleId =
   | "neon_city"
   | "dreamy_blur"
   | "custom";
+
+export type CutoutEffectId =
+  | "none"
+  | "sticker_white"
+  | "neon_rim"
+  | "drop_shadow"
+  | "halo_glow"
+  | "duotone_bg";
 
 export interface CutoutRefineStroke {
   id: string;
@@ -67,6 +76,7 @@ export interface CutoutRefineStroke {
 export interface CutoutConfig {
   enabled: boolean;
   backdropId: BackdropStyleId;
+  effect: CutoutEffectId;
   customBackdropUrl: string;
   edgeFeather: number;       // 0..100
   threshold: number;         // 20..80

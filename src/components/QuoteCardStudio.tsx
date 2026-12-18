@@ -12,6 +12,8 @@ import {
   Wand2,
 } from "lucide-react";
 import { canvasToCompactJpeg, loadImageElement, renderBeautyCanvas } from "../lib/beautyEngine";
+import type { CmsQuote } from "../lib/cmsService";
+import { ensureAiPortraitMask, hasAiPortraitMask } from "../lib/cutoutEngine";
 import { SAMPLE_ASSETS } from "../lib/filters";
 import {
   DEFAULT_QUOTE_CONFIG,
@@ -34,6 +36,7 @@ import type {
 interface QuoteCardStudioProps {
   editorImageUrl: string;
   editorBeautyConfig: BeautyConfig;
+  cmsQuotes?: CmsQuote[];
   onSaveToJournal: (payload: {
     imageDataUrl: string;
     thumbDataUrl: string;
@@ -89,6 +92,7 @@ const BUILTIN_QUOTES: AiQuoteSuggestion[] = [
 export default function QuoteCardStudio({
   editorImageUrl,
   editorBeautyConfig,
+  cmsQuotes = [],
   onSaveToJournal,
   onSendToVideo,
   onNotify,
@@ -102,6 +106,7 @@ export default function QuoteCardStudio({
   );
 
   const [resolvedBg, setResolvedBg] = useState<HTMLImageElement | HTMLCanvasElement | null>(null);
+  const [aiMaskVer, setAiMaskVer] = useState<number>(0);
   const [aiTheme, setAiTheme] = useState<string>("Chữa lành");
   const [aiLoading, setAiLoading] = useState<boolean>(false);
   const [aiSuggestions, setAiSuggestions] = useState<AiQuoteSuggestion[]>(BUILTIN_QUOTES);
@@ -110,6 +115,11 @@ export default function QuoteCardStudio({
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const bgUploadRef = useRef<HTMLInputElement | null>(null);
+
+  const mergedQuotes: AiQuoteSuggestion[] = [
+    ...cmsQuotes.map((q) => ({ text: q.text, author: q.author, tag: q.tag })),
+    ...aiSuggestions,
+  ];
 
   useEffect(() => {
     let active = true;
@@ -145,6 +155,19 @@ export default function QuoteCardStudio({
     };
   }, [bgMode, editorImageUrl, editorBeautyConfig, customBgUrl]);
 
+  // Run neural AI segmentation for crisp "Chữ Sau Người" foreground layering
+  useEffect(() => {
+    if (!config.depthTextBehind || bgMode === "gradient" || !resolvedBg) return;
+    if (hasAiPortraitMask(resolvedBg)) return;
+    let active = true;
+    ensureAiPortraitMask(resolvedBg).then((ok) => {
+      if (active && ok) setAiMaskVer((v) => v + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, [config.depthTextBehind, bgMode, resolvedBg]);
+
   useEffect(() => {
     const rafId = requestAnimationFrame(() => {
       const rendered = renderQuoteCardCanvas(
@@ -163,7 +186,7 @@ export default function QuoteCardStudio({
       }
     });
     return () => cancelAnimationFrame(rafId);
-  }, [resolvedBg, bgMode, selectedGradient, config]);
+  }, [resolvedBg, bgMode, selectedGradient, config, aiMaskVer]);
 
   const handleUploadBg = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -191,6 +214,9 @@ export default function QuoteCardStudio({
       );
     } else if (bgMode === "custom") {
       highResBg = await loadImageElement(customBgUrl);
+    }
+    if (config.depthTextBehind && highResBg && !hasAiPortraitMask(highResBg)) {
+      await ensureAiPortraitMask(highResBg);
     }
     return renderQuoteCardCanvas(highResBg, selectedGradient, config, "export");
   };
@@ -415,7 +441,7 @@ export default function QuoteCardStudio({
                 ))}
               </div>
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {aiSuggestions.map((item, idx) => (
+                {mergedQuotes.map((item, idx) => (
                   <button
                     key={idx}
                     type="button"

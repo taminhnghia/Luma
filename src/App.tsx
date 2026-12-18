@@ -1,15 +1,49 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { BookHeart, Camera, Film, ImagePlus, Quote, SlidersHorizontal } from "lucide-react";
+import { onAuthStateChanged, type User } from "firebase/auth";
+import {
+  Bell,
+  BookHeart,
+  Camera,
+  Film,
+  Quote,
+  ShieldCheck,
+  SlidersHorizontal,
+  UserCircle2,
+  X,
+} from "lucide-react";
+import AccountAdminModal from "./components/AccountAdminModal";
 import LocketCameraView from "./components/LocketCameraView";
 import PhotoEditorStudio from "./components/PhotoEditorStudio";
 import QuoteCardStudio from "./components/QuoteCardStudio";
 import SetlogFeedView from "./components/SetlogFeedView";
 import VideoReelStudio from "./components/VideoReelStudio";
+import {
+  listPublishedAnnouncements,
+  listPublishedCmsPresets,
+  listPublishedCmsQuotes,
+  syncOrRegisterMemberProfile,
+  type CmsAnnouncement,
+  type CmsPreset,
+  type CmsQuote,
+  type MemberAccount,
+} from "./lib/cmsService";
 import { DEFAULT_BEAUTY_CONFIG, SAMPLE_ASSETS } from "./lib/filters";
+import { auth } from "./lib/firebase";
 import { deleteSetlogEntry, loadSetlogEntries, saveSetlogEntry } from "./lib/setlogDb";
-import type { AudienceScope, BeautyConfig, SetlogEntry, StudioTab, SuperResScale } from "./types/studio";
+import type {
+  AudienceScope,
+  BeautyConfig,
+  SetlogEntry,
+  StudioTab,
+  SuperResScale,
+} from "./types/studio";
 
-const NAV_ITEMS: Array<{ id: StudioTab; label: string; mobileLabel: string; icon: React.ComponentType<{ className?: string }> }> = [
+const NAV_ITEMS: Array<{
+  id: StudioTab;
+  label: string;
+  mobileLabel: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
   { id: "editor", label: "Chỉnh Ảnh", mobileLabel: "Chỉnh Ảnh", icon: SlidersHorizontal },
   { id: "camera", label: "Camera", mobileLabel: "Camera", icon: Camera },
   { id: "quote", label: "Thẻ Quote", mobileLabel: "Quote", icon: Quote },
@@ -25,8 +59,19 @@ export default function App() {
   const [slideshowSelection, setSlideshowSelection] = useState<SetlogEntry[] | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
+  // Firebase Auth, Member Profile & Admin CMS Live Content
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [memberProfile, setMemberProfile] = useState<MemberAccount | null>(null);
+  const [isAdmin, setIsAdmin] = useState<boolean>(false);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [accountModalOpen, setAccountModalOpen] = useState<boolean>(false);
+
+  const [cmsPresets, setCmsPresets] = useState<CmsPreset[]>([]);
+  const [cmsQuotes, setCmsQuotes] = useState<CmsQuote[]>([]);
+  const [cmsAnnouncements, setCmsAnnouncements] = useState<CmsAnnouncement[]>([]);
+  const [dismissedNoticeId, setDismissedNoticeId] = useState<string | null>(null);
+
   const toastTimerRef = useRef<number | null>(null);
-  const headerUploadRef = useRef<HTMLInputElement | null>(null);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -36,28 +81,51 @@ export default function App() {
     }, 3000);
   }, []);
 
+  const refreshPublicCms = useCallback(async () => {
+    const [presets, quotes, notices] = await Promise.all([
+      listPublishedCmsPresets(),
+      listPublishedCmsQuotes(),
+      listPublishedAnnouncements(),
+    ]);
+    setCmsPresets(presets);
+    setCmsQuotes(quotes);
+    setCmsAnnouncements(notices);
+  }, []);
+
   useEffect(() => {
     loadSetlogEntries().then((items) => setSetlogEntries(items));
+    void refreshPublicCms();
     return () => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
-  }, []);
+  }, [refreshPublicCms]);
 
-  const handleHeaderUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setSourceImageUrl(reader.result);
-        setSlideshowSelection(null);
-        setActiveTab("editor");
-        notify("Đã mở ảnh mới trong xưởng làm đẹp.");
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      if (!user) {
+        setMemberProfile(null);
+        setIsAdmin(false);
+        setAuthLoading(false);
+        return;
       }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = "";
-  };
+      setAuthLoading(true);
+      try {
+        const res = await syncOrRegisterMemberProfile(user);
+        setMemberProfile(res.profile);
+        setIsAdmin(res.isAdmin);
+        if (res.isNewMember) {
+          notify(`Chào mừng thành viên mới ${res.profile.displayName}!`);
+        }
+      } catch {
+        setMemberProfile(null);
+        setIsAdmin(false);
+      } finally {
+        setAuthLoading(false);
+      }
+    });
+    return () => unsub();
+  }, [notify]);
 
   const handleSaveEntry = async (payload: {
     imageDataUrl: string;
@@ -159,11 +227,13 @@ export default function App() {
     setActiveTab("video");
   };
 
+  const activeNotice = cmsAnnouncements.find((n) => n.id !== dismissedNoticeId) ?? null;
+
   return (
     <div className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col">
       {/* Strict 3-Zone Top Navigation Bar (Compact 48px on mobile, 64px on desktop) */}
       <header className="sticky top-0 z-30 h-[48px] lg:h-16 bg-[#09090b]/95 backdrop-blur-md border-b border-zinc-800/80">
-        <div className="max-w-[1440px] mx-auto h-full px-3.5 lg:px-6 flex items-center justify-between gap-6 lg:gap-8">
+        <div className="max-w-[1440px] mx-auto h-full px-3.5 lg:px-6 flex items-center justify-between gap-4 lg:gap-8">
           {/* Zone 1: Single-line Brand Wordmark */}
           <button
             type="button"
@@ -173,7 +243,7 @@ export default function App() {
             LumaSnap Studio
           </button>
 
-          {/* Zone 2: 4 Clean Single-Line Navigation Links (Desktop) */}
+          {/* Zone 2: 5 Clean Single-Line Navigation Links (Desktop) */}
           <nav className="hidden lg:flex items-center gap-7" aria-label="Điều hướng chính">
             {NAV_ITEMS.map((item) => {
               const active = activeTab === item.id;
@@ -198,26 +268,71 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Single Primary Action */}
+          {/* Zone 3: Single Clean Member Account / Admin CMS Action */}
           <div className="shrink-0">
-            <input
-              ref={headerUploadRef}
-              type="file"
-              accept="image/*"
-              onChange={handleHeaderUpload}
-              className="hidden"
-            />
             <button
               type="button"
-              onClick={() => headerUploadRef.current?.click()}
-              className="min-h-[38px] lg:min-h-[40px] px-3.5 lg:px-4 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              onClick={() => setAccountModalOpen(true)}
+              className={`min-h-[36px] lg:min-h-[40px] px-3 lg:px-3.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                isAdmin
+                  ? "bg-rose-500 hover:bg-rose-400 text-white"
+                  : firebaseUser
+                  ? "bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-zinc-100"
+                  : "bg-rose-500 hover:bg-rose-400 text-white"
+              }`}
             >
-              <ImagePlus className="w-4 h-4" />
-              <span>Tải Ảnh Lên</span>
+              {isAdmin ? (
+                <>
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>Admin CMS</span>
+                </>
+              ) : firebaseUser ? (
+                <>
+                  {memberProfile?.photoURL ? (
+                    <img
+                      src={memberProfile.photoURL}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="w-5 h-5 rounded-full object-cover shrink-0"
+                    />
+                  ) : (
+                    <UserCircle2 className="w-4 h-4 shrink-0" />
+                  )}
+                  <span className="max-w-[92px] truncate">
+                    {memberProfile?.displayName || "Thành viên"}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <UserCircle2 className="w-4 h-4 shrink-0" />
+                  <span>Thành Viên</span>
+                </>
+              )}
             </button>
           </div>
         </div>
       </header>
+
+      {/* Optional Dismissible 1-Line CMS Studio Announcement Banner */}
+      {activeNotice && (
+        <div className="bg-rose-500/12 border-b border-rose-500/25 px-3.5 py-1.5 text-xs text-rose-100 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Bell className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <p className="truncate">
+              <span className="font-semibold text-white">{activeNotice.title}:</span>{" "}
+              {activeNotice.message}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDismissedNoticeId(activeNotice.id)}
+            aria-label="Ẩn thông báo"
+            className="text-rose-300 hover:text-white shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Main Studio Workspace (Edge-to-edge zero-scroll on mobile for Editor & Quote) */}
       <main
@@ -231,6 +346,7 @@ export default function App() {
           <PhotoEditorStudio
             sourceImageUrl={sourceImageUrl}
             config={beautyConfig}
+            cmsPresets={cmsPresets}
             onChangeConfig={setBeautyConfig}
             onSelectSourceImage={(url, meta) => {
               setSourceImageUrl(url);
@@ -287,6 +403,7 @@ export default function App() {
           <QuoteCardStudio
             editorImageUrl={sourceImageUrl}
             editorBeautyConfig={beautyConfig}
+            cmsQuotes={cmsQuotes}
             onSaveToJournal={async (payload) => {
               await handleSaveEntry(payload);
             }}
@@ -359,6 +476,21 @@ export default function App() {
           })}
         </div>
       </nav>
+
+      {/* Member Account & Admin CMS Modal */}
+      <AccountAdminModal
+        open={accountModalOpen}
+        onClose={() => setAccountModalOpen(false)}
+        firebaseUser={firebaseUser}
+        memberProfile={memberProfile}
+        isAdmin={isAdmin}
+        authLoading={authLoading}
+        onProfileUpdated={setMemberProfile}
+        onCmsChanged={() => {
+          void refreshPublicCms();
+        }}
+        onNotify={notify}
+      />
 
       {/* Subtle Floating Toast Feedback */}
       {toast && (

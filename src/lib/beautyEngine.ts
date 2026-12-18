@@ -1054,41 +1054,59 @@ export function renderBeautyCanvas(
     ctx.restore();
   }
 
-  // Smart Subject Cutout & Backdrop Replacement
-  if (config.cutout?.enabled && config.cutout.backdropId !== "none") {
-    applySmartCutoutBackdrop(baseCanvas, config.cutout, options.customBackdropImg);
+  // Smart Subject Cutout, Transparent PNG & Pro Cutout Effects
+  const isTransparentCutout =
+    Boolean(config.cutout?.enabled) && config.cutout.backdropId === "transparent";
+  const hasCutoutActive =
+    Boolean(config.cutout?.enabled) &&
+    (config.cutout.backdropId !== "none" || (config.cutout.effect ?? "none") !== "none");
+
+  if (hasCutoutActive) {
+    applySmartCutoutBackdrop(baseCanvas, config.cutout, {
+      customBackdropImg: options.customBackdropImg,
+      maskSource: source,
+      isExport: options.mode === "export",
+    });
   }
 
-  // Optical Portrait Bokeh Depth Blur
-  if (config.portraitBokeh > 0) {
-    applyPortraitBokeh(baseCanvas, config);
+  // Skip opaque full-canvas post-overlays when exporting transparent PNG so alpha stays 100% pure
+  if (!(isTransparentCutout && options.mode === "export")) {
+    // Optical Portrait Bokeh Depth Blur
+    if (config.portraitBokeh > 0 && !isTransparentCutout) {
+      applyPortraitBokeh(baseCanvas, config);
+    }
+
+    // Directional Studio Relight Key Light
+    if (!isTransparentCutout) {
+      applyStudioRelight(ctx, w, h, config);
+    }
+
+    // Subtle Vignette
+    if (config.vignette > 0 && !isTransparentCutout) {
+      ctx.save();
+      const grad = ctx.createRadialGradient(
+        w / 2,
+        h / 2,
+        Math.min(w, h) * 0.32,
+        w / 2,
+        h / 2,
+        Math.max(w, h) * 0.72
+      );
+      grad.addColorStop(0, "rgba(0,0,0,0)");
+      grad.addColorStop(1, `rgba(0,0,0,${Math.min(0.75, (config.vignette / 100) * 0.68)})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+
+    // Atmospheric Overlay Effects
+    drawEffectOverlay(ctx, w, h, config);
   }
 
-  // Directional Studio Relight Key Light
-  applyStudioRelight(ctx, w, h, config);
-
-  // Subtle Vignette
-  if (config.vignette > 0) {
-    ctx.save();
-    const grad = ctx.createRadialGradient(
-      w / 2,
-      h / 2,
-      Math.min(w, h) * 0.32,
-      w / 2,
-      h / 2,
-      Math.max(w, h) * 0.72
-    );
-    grad.addColorStop(0, "rgba(0,0,0,0)");
-    grad.addColorStop(1, `rgba(0,0,0,${Math.min(0.75, (config.vignette / 100) * 0.68)})`);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-    ctx.restore();
+  // Frame & Caption (skip solid frame wrapper on transparent PNG export)
+  if (isTransparentCutout && options.mode === "export") {
+    return baseCanvas;
   }
-
-  // Atmospheric Overlay Effects
-  drawEffectOverlay(ctx, w, h, config);
-
-  // Frame & Caption
   return applyFrameAndCaption(baseCanvas, config);
 }
 

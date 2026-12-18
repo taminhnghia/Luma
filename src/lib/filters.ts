@@ -3,6 +3,7 @@ import type {
   BeautyConfig,
   BeautyQuickRecipe,
   CutoutConfig,
+  CutoutEffectId,
   FilterPreset,
   LipToneId,
   ReshapeConfig,
@@ -25,6 +26,7 @@ export const BACKDROP_PRESETS: Array<{
   ambientRgb: [number, number, number];
 }> = [
   { id: "none", name: "Nền Gốc", swatch: ["#27272a", "#18181b"], ambientRgb: [255, 255, 255] },
+  { id: "transparent", name: "Trong Suốt", swatch: ["#e4e4e7", "#71717a"], ambientRgb: [255, 255, 255] },
   { id: "studio_dark", name: "Studio Tối", swatch: ["#27272f", "#09090d"], ambientRgb: [215, 220, 235] },
   { id: "studio_cream", name: "Studio Kem", swatch: ["#f4ece2", "#ded2c2"], ambientRgb: [255, 246, 232] },
   { id: "sunset_glow", name: "Hoàng Hôn", swatch: ["#fb923c", "#be123c"], ambientRgb: [255, 178, 120] },
@@ -32,6 +34,15 @@ export const BACKDROP_PRESETS: Array<{
   { id: "neon_city", name: "Phố Đêm", swatch: ["#312e81", "#e11d48"], ambientRgb: [232, 145, 210] },
   { id: "dreamy_blur", name: "Mờ Phông", swatch: ["#71717a", "#3f3f46"], ambientRgb: [255, 255, 255] },
   { id: "custom", name: "Ảnh Riêng", swatch: ["#f43f5e", "#f59e0b"], ambientRgb: [255, 245, 235] },
+];
+
+export const CUTOUT_EFFECT_OPTIONS: Array<{ id: CutoutEffectId; label: string }> = [
+  { id: "none", label: "Chuẩn" },
+  { id: "sticker_white", label: "Viền Sticker" },
+  { id: "neon_rim", label: "Viền Neon" },
+  { id: "drop_shadow", label: "Đổ Bóng" },
+  { id: "halo_glow", label: "Hào Quang" },
+  { id: "duotone_bg", label: "Nền Đen Trắng" },
 ];
 
 export const DEFAULT_RESHAPE_CONFIG: ReshapeConfig = {
@@ -56,10 +67,11 @@ export const DEFAULT_RESHAPE_CONFIG: ReshapeConfig = {
 export const DEFAULT_CUTOUT_CONFIG: CutoutConfig = {
   enabled: false,
   backdropId: "none",
+  effect: "none",
   customBackdropUrl: "",
-  edgeFeather: 38,
-  threshold: 48,
-  subjectLightMatch: 35,
+  edgeFeather: 32,
+  threshold: 50,
+  subjectLightMatch: 28,
   refineStrokes: [],
 };
 

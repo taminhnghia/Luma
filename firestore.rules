@@ -1,0 +1,273 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Catch-All (Pillar 1 Safety Net)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'taminhnghia26101980@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'photoURL', 'role', 'plan', 'status', 'bio', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'photoURL', 'role', 'plan', 'status', 'bio', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid) && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.role in ['member', 'admin']
+        && data.plan in ['free', 'pro']
+        && data.status in ['active', 'suspended']
+        && data.bio is string && data.bio.size() <= 180
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminEntry(data, adminId) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid) && data.uid == adminId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && isValidId(data.grantedBy) && data.grantedBy == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCmsPreset(data, presetId) {
+      return data.keys().hasAll([
+          'id', 'name', 'subtitle', 'swatchStart', 'swatchEnd', 'filterId',
+          'skinSmooth', 'skinBright', 'rosyGlow', 'bloom', 'published',
+          'authorUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'subtitle', 'swatchStart', 'swatchEnd', 'filterId',
+          'skinSmooth', 'skinBright', 'rosyGlow', 'bloom', 'published',
+          'authorUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == presetId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 48
+        && data.subtitle is string && data.subtitle.size() <= 120
+        && isHexColor(data.swatchStart)
+        && isHexColor(data.swatchEnd)
+        && isValidId(data.filterId) && data.filterId.size() <= 40
+        && data.skinSmooth is number && data.skinSmooth >= 0 && data.skinSmooth <= 100
+        && data.skinBright is number && data.skinBright >= 0 && data.skinBright <= 100
+        && data.rosyGlow is number && data.rosyGlow >= 0 && data.rosyGlow <= 100
+        && data.bloom is number && data.bloom >= 0 && data.bloom <= 100
+        && data.published is bool
+        && isValidId(data.authorUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCmsQuote(data, quoteId) {
+      return data.keys().hasAll(['id', 'text', 'author', 'tag', 'published', 'authorUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'text', 'author', 'tag', 'published', 'authorUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id == quoteId
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 220
+        && data.author is string && data.author.size() >= 1 && data.author.size() <= 60
+        && data.tag is string && data.tag.size() >= 1 && data.tag.size() <= 32
+        && data.published is bool
+        && isValidId(data.authorUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCmsAnnouncement(data, bannerId) {
+      return data.keys().hasAll(['id', 'title', 'message', 'published', 'authorUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'message', 'published', 'authorUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id == bannerId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 200
+        && data.published is bool
+        && isValidId(data.authorUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: users (PII-isolated Member Accounts) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(userId)
+            && incoming().email == request.auth.token.email
+            && incoming().role == 'member'
+            && incoming().plan == 'free'
+            && incoming().status == 'active'
+          )
+          || isAdmin()
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Admin can manage member role, plan, status, and profile
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'bio', 'photoURL', 'role', 'plan', 'status', 'updatedAt'
+            ])
+          )
+          ||
+          // Tier 2: Owner member can only edit safe profile fields (never role/plan/status)
+          (
+            isOwner(userId)
+            && existing().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'bio', 'photoURL', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // --- Collection: admins (Trusted RBAC Registry) ---
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(adminId)
+        && isValidAdminEntry(incoming(), adminId)
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isValidId(adminId) && isAdmin() && adminId != request.auth.uid;
+    }
+
+    // --- Collection: cms_presets (Admin CMS Beauty Recipes) ---
+    match /cms_presets/{presetId} {
+      allow get: if isValidId(presetId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(presetId)
+        && isValidCmsPreset(incoming(), presetId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(presetId)
+        && isValidCmsPreset(incoming(), presetId)
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'subtitle', 'swatchStart', 'swatchEnd', 'filterId',
+          'skinSmooth', 'skinBright', 'rosyGlow', 'bloom', 'published', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(presetId) && isAdmin();
+    }
+
+    // --- Collection: cms_quotes (Admin CMS Curated Quotes) ---
+    match /cms_quotes/{quoteId} {
+      allow get: if isValidId(quoteId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(quoteId)
+        && isValidCmsQuote(incoming(), quoteId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(quoteId)
+        && isValidCmsQuote(incoming(), quoteId)
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'text', 'author', 'tag', 'published', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(quoteId) && isAdmin();
+    }
+
+    // --- Collection: cms_announcements (Admin CMS Notices) ---
+    match /cms_announcements/{bannerId} {
+      allow get: if isValidId(bannerId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(bannerId)
+        && isValidCmsAnnouncement(incoming(), bannerId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(bannerId)
+        && isValidCmsAnnouncement(incoming(), bannerId)
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'message', 'published', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(bannerId) && isAdmin();
+    }
+  }
+}

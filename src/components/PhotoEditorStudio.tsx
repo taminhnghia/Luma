@@ -32,6 +32,7 @@ import {
 import {
   BACKDROP_PRESETS,
   BEAUTY_QUICK_RECIPES,
+  CUTOUT_EFFECT_OPTIONS,
   DEFAULT_BEAUTY_CONFIG,
   DEFAULT_CUTOUT_CONFIG,
   DEFAULT_RESHAPE_CONFIG,
@@ -41,6 +42,8 @@ import {
   SAMPLE_ASSETS,
   getFilterById,
 } from "../lib/filters";
+import { ensureAiPortraitMask, hasAiPortraitMask } from "../lib/cutoutEngine";
+import type { CmsPreset } from "../lib/cmsService";
 import {
   deletePersonalPreset,
   loadPersonalPresets,
@@ -51,6 +54,7 @@ import type {
   AiAnalyzeResponse,
   BackdropStyleId,
   BeautyConfig,
+  CutoutEffectId,
   EditorToolGroup,
   EffectOverlayType,
   FrameStyleType,
@@ -65,6 +69,7 @@ import BatchPresetModal from "./BatchPresetModal";
 interface PhotoEditorStudioProps {
   sourceImageUrl: string;
   config: BeautyConfig;
+  cmsPresets?: CmsPreset[];
   onChangeConfig: (next: BeautyConfig) => void;
   onSelectSourceImage: (url: string, meta?: { caption?: string; mood?: string }) => void;
   onSaveToSetlog: (payload: {
@@ -210,6 +215,7 @@ function CompactSlider({
 export default function PhotoEditorStudio({
   sourceImageUrl,
   config,
+  cmsPresets = [],
   onChangeConfig,
   onSelectSourceImage,
   onSaveToSetlog,
@@ -227,6 +233,8 @@ export default function PhotoEditorStudio({
   const [sourceImg, setSourceImg] = useState<HTMLImageElement | null>(null);
   const [customBackdropImg, setCustomBackdropImg] = useState<HTMLImageElement | null>(null);
   const [imgError, setImgError] = useState<string | null>(null);
+  const [aiMaskLoading, setAiMaskLoading] = useState<boolean>(false);
+  const [aiMaskVersion, setAiMaskVersion] = useState<number>(0);
 
   const [compareMode, setCompareMode] = useState<boolean>(false);
   const [splitPos, setSplitPos] = useState<number>(50);
@@ -294,6 +302,28 @@ export default function PhotoEditorStudio({
     };
   }, [config.cutout?.customBackdropUrl]);
 
+  // Lazily run MediaPipe neural portrait segmentation whenever user opens Cutout tab or enables cutout
+  useEffect(() => {
+    if (!sourceImg) return;
+    if (activeGroup !== "cutout" && !config.cutout?.enabled) return;
+    if (hasAiPortraitMask(sourceImg)) return;
+
+    let active = true;
+    setAiMaskLoading(true);
+    ensureAiPortraitMask(sourceImg)
+      .then((ok) => {
+        if (!active) return;
+        setAiMaskLoading(false);
+        if (ok) setAiMaskVersion((v) => v + 1);
+      })
+      .catch(() => {
+        if (active) setAiMaskLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [sourceImg, activeGroup, config.cutout?.enabled]);
+
   // Two-stage ultra-fast preview rendering:
   // 1) Immediate 480px GPU-cached "fast" pass (<8ms) for silky 60fps mobile slider drag
   // 2) Deferred 720px crisp "preview" pass 140ms after interaction settles
@@ -313,7 +343,11 @@ export default function PhotoEditorStudio({
           editEl.width = processed.width;
           editEl.height = processed.height;
         }
-        editEl.getContext("2d")?.drawImage(processed, 0, 0);
+        const ctx = editEl.getContext("2d");
+        if (ctx) {
+          ctx.clearRect(0, 0, editEl.width, editEl.height);
+          ctx.drawImage(processed, 0, 0);
+        }
       }
     };
 
@@ -330,7 +364,7 @@ export default function PhotoEditorStudio({
       cancelAnimationFrame(rafId);
       if (settledTimerRef.current) window.clearTimeout(settledTimerRef.current);
     };
-  }, [sourceImg, config, customBackdropImg]);
+  }, [sourceImg, config, customBackdropImg, aiMaskVersion]);
 
   // Redraw Original reference canvas ONLY when source image or frameStyle changes (not on every slider drag!)
   useEffect(() => {
@@ -463,23 +497,36 @@ export default function PhotoEditorStudio({
     if (!sourceImg || exporting) return;
     setExporting(true);
     try {
+      const isTransparentPng =
+        Boolean(config.cutout?.enabled) && config.cutout.backdropId === "transparent";
+      if (config.cutout?.enabled && !hasAiPortraitMask(sourceImg)) {
+        await ensureAiPortraitMask(sourceImg);
+      }
       await new Promise((r) => setTimeout(r, 30));
       const fullCanvas = renderBeautyCanvas(sourceImg, config, {
         mode: "export",
         customBackdropImg,
       });
+      const mime = isTransparentPng ? "image/png" : "image/jpeg";
       const blob = await new Promise<Blob>((resolve, reject) => {
         fullCanvas.toBlob(
           (b) => (b ? resolve(b) : reject(new Error("Không thể tạo tệp ảnh."))),
-          "image/jpeg",
-          0.96
+          mime,
+          isTransparentPng ? undefined : 0.96
         );
       });
-      const tag = config.superResScale > 1 ? `${config.superResScale}xHD` : "HD";
-      const filename = `lumasnap-${getFilterById(config.filterId).id}-${tag}.jpg`;
+      const tag = isTransparentPng
+        ? "PNG-TrongSuot"
+        : config.superResScale > 1
+        ? `${config.superResScale}xHD`
+        : "HD";
+      const ext = isTransparentPng ? "png" : "jpg";
+      const filename = `lumasnap-${getFilterById(config.filterId).id}-${tag}.${ext}`;
       const outcome = await shareOrDownloadBlob(blob, filename, "Ảnh chỉnh đẹp từ LumaSnap Studio");
       onNotify(
-        outcome === "shared"
+        isTransparentPng
+          ? `Đã lưu ảnh PNG trong suốt (${fullCanvas.width}×${fullCanvas.height}).`
+          : outcome === "shared"
           ? `Đã chia sẻ ảnh ${fullCanvas.width}×${fullCanvas.height}.`
           : `Đã lưu ảnh ${fullCanvas.width}×${fullCanvas.height}.`
       );
@@ -605,6 +652,35 @@ export default function PhotoEditorStudio({
                 <Plus className="w-3.5 h-3.5" />
                 <span>Lưu riêng</span>
               </button>
+              {cmsPresets.map((cp) => (
+                <button
+                  key={cp.id}
+                  type="button"
+                  onClick={() => {
+                    updateConfig(
+                      {
+                        filterId: cp.filterId,
+                        filterStrength: 70,
+                        skinSmooth: cp.skinSmooth,
+                        skinBright: cp.skinBright,
+                        rosyGlow: cp.rosyGlow,
+                        bloom: cp.bloom,
+                      },
+                      true
+                    );
+                    onNotify(`Áp dụng công thức "${cp.name}".`);
+                  }}
+                  className="h-10 px-3 rounded-xl bg-zinc-800/90 hover:bg-zinc-700 text-xs font-medium text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{
+                      background: `linear-gradient(135deg, ${cp.swatchStart}, ${cp.swatchEnd})`,
+                    }}
+                  />
+                  <span>{cp.name}</span>
+                </button>
+              ))}
               {personalPresets.map((preset) => (
                 <div
                   key={preset.id}
@@ -799,8 +875,13 @@ export default function PhotoEditorStudio({
   };
 
   const renderCutoutActiveControl = () => {
+    const activeEffect: CutoutEffectId = config.cutout?.effect ?? "none";
+    const cutoutActive =
+      Boolean(config.cutout?.enabled) &&
+      (config.cutout.backdropId !== "none" || activeEffect !== "none");
+
     return (
-      <div className="space-y-2.5">
+      <div className="space-y-2">
         <input
           ref={backdropUploadRef}
           type="file"
@@ -808,18 +889,27 @@ export default function PhotoEditorStudio({
           onChange={handleUploadCustomBackdrop}
           className="hidden"
         />
+
+        {/* 1. Backdrop presets (including True Transparent PNG checkerboard) */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
           {BACKDROP_PRESETS.map((bg) => {
             const active =
-              (bg.id === "none" && !config.cutout?.enabled) ||
+              (bg.id === "none" && (!config.cutout?.enabled || config.cutout.backdropId === "none")) ||
               (config.cutout?.enabled && config.cutout.backdropId === bg.id);
+            const isTransparent = bg.id === "transparent";
             return (
               <button
                 key={bg.id}
                 type="button"
                 onClick={() => {
                   if (bg.id === "none") {
-                    updateCutout({ enabled: false, backdropId: "none" }, true);
+                    updateCutout(
+                      {
+                        enabled: activeEffect !== "none",
+                        backdropId: "none",
+                      },
+                      true
+                    );
                   } else if (bg.id === "custom" && !config.cutout?.customBackdropUrl) {
                     backdropUploadRef.current?.click();
                   } else {
@@ -834,11 +924,25 @@ export default function PhotoEditorStudio({
                   className={`w-11 h-11 rounded-xl border-2 ${
                     active ? "border-rose-500" : "border-zinc-800"
                   }`}
-                  style={{
-                    background: `linear-gradient(135deg, ${bg.swatch[0]}, ${bg.swatch[1]})`,
-                  }}
+                  style={
+                    isTransparent
+                      ? {
+                          backgroundColor: "#27272a",
+                          backgroundImage:
+                            "linear-gradient(45deg, #52525b 25%, transparent 25%), linear-gradient(-45deg, #52525b 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #52525b 75%), linear-gradient(-45deg, transparent 75%, #52525b 75%)",
+                          backgroundSize: "10px 10px",
+                          backgroundPosition: "0 0, 0 5px, 5px -5px, -5px 0",
+                        }
+                      : {
+                          background: `linear-gradient(135deg, ${bg.swatch[0]}, ${bg.swatch[1]})`,
+                        }
+                  }
                 />
-                <span className={`text-[10px] truncate w-full text-center ${active ? "text-white font-semibold" : "text-zinc-400"}`}>
+                <span
+                  className={`text-[10px] truncate w-full text-center ${
+                    active ? "text-white font-semibold" : "text-zinc-400"
+                  }`}
+                >
                   {bg.name}
                 </span>
               </button>
@@ -846,7 +950,8 @@ export default function PhotoEditorStudio({
           })}
         </div>
 
-        {config.cutout?.enabled && config.cutout.backdropId !== "none" && (
+        {/* 2. Refine Brush + Threshold Slider */}
+        {cutoutActive && (
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1 shrink-0">
               {([
@@ -869,7 +974,7 @@ export default function PhotoEditorStudio({
                 </button>
               ))}
             </div>
-            <div className="flex-1 min-w-[110px]">
+            <div className="flex-1 min-w-[100px]">
               <input
                 type="range"
                 min={20}
@@ -880,6 +985,7 @@ export default function PhotoEditorStudio({
                 aria-label="Độ nhạy tách nền"
               />
             </div>
+            {aiMaskLoading && <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-400 shrink-0" />}
           </div>
         )}
       </div>
@@ -1115,13 +1221,24 @@ export default function PhotoEditorStudio({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="h-9 w-9 sm:w-auto sm:px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-medium flex items-center justify-center gap-1.5 whitespace-nowrap"
+                aria-label="Tải ảnh lên"
+                title="Tải ảnh từ máy"
+              >
+                <ImagePlus className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Tải ảnh</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setShowSampleTray((v) => !v)}
                 className={`h-9 px-2.5 rounded-xl text-xs font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors ${
                   showSampleTray ? "bg-zinc-100 text-zinc-950" : "bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
                 }`}
               >
                 <Images className="w-3.5 h-3.5" />
-                <span>Ảnh mẫu</span>
+                <span>Mẫu</span>
               </button>
 
               <button
@@ -1535,16 +1652,38 @@ export default function PhotoEditorStudio({
               ))}
 
             {activeGroup === "cutout" && (
-              <div className="flex items-center justify-between w-full text-xs text-zinc-400 px-1 min-h-[34px]">
-                <span>Chọn phông nền 1-chạm hoặc tải ảnh riêng</span>
+              <>
+                {CUTOUT_EFFECT_OPTIONS.map((fx) => {
+                  const active = (config.cutout?.effect ?? "none") === fx.id;
+                  return (
+                    <button
+                      key={fx.id}
+                      type="button"
+                      onClick={() =>
+                        updateCutout(
+                          {
+                            enabled: fx.id !== "none" || config.cutout?.backdropId !== "none",
+                            effect: fx.id,
+                          },
+                          true
+                        )
+                      }
+                      className={`min-h-[34px] px-2.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                        active ? "bg-zinc-100 text-zinc-950" : "text-zinc-400 hover:text-zinc-100"
+                      }`}
+                    >
+                      {fx.label}
+                    </button>
+                  );
+                })}
                 <button
                   type="button"
                   onClick={() => backdropUploadRef.current?.click()}
-                  className="text-rose-400 font-medium whitespace-nowrap"
+                  className="min-h-[34px] px-2.5 rounded-lg text-xs font-medium text-rose-400 whitespace-nowrap shrink-0"
                 >
                   + Ảnh nền
                 </button>
-              </div>
+              </>
             )}
 
             {activeGroup === "retouch" &&
