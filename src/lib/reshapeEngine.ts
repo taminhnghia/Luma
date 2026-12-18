@@ -1,5 +1,11 @@
 import type { ReshapeConfig } from "../types/studio";
 
+export interface SubjectMaskRef {
+  width: number;
+  height: number;
+  probs: Float32Array;
+}
+
 export function hasActiveReshape(reshape?: ReshapeConfig): boolean {
   if (!reshape) return false;
   return (
@@ -7,18 +13,24 @@ export function hasActiveReshape(reshape?: ReshapeConfig): boolean {
     reshape.noseSlim > 0 ||
     reshape.eyeEnlarge > 0 ||
     reshape.lipPlump > 0 ||
-    reshape.legStretch > 0
+    reshape.legStretch > 0 ||
+    (reshape.waistSlim ?? 0) > 0 ||
+    (reshape.shoulderSlim ?? 0) > 0
   );
 }
 
 /**
  * High-speed single-pass inverse warp with bilinear interpolation for multi-point
- * facial sculpting (V-line jaw, nose slimming, eye enlargement, lip plumping)
- * and lower-body leg elongation anchored to user-draggable landmark pins.
+ * facial sculpting (V-line jaw, nose slimming, eye enlargement, lip plumping),
+ * waist/shoulder body shaping, and lower-body leg elongation.
+ *
+ * When `bgProtect` is enabled and `subjectMask` (MediaPipe neural segmentation)
+ * is provided, background walls/doorways outside the subject stay locked straight!
  */
 export function applyMultiPointReshape(
   canvas: HTMLCanvasElement,
-  reshape?: ReshapeConfig
+  reshape?: ReshapeConfig,
+  subjectMask?: SubjectMaskRef | null
 ): void {
   if (!reshape || !hasActiveReshape(reshape)) return;
 
@@ -45,7 +57,7 @@ export function applyMultiPointReshape(
   const jawY = p.jawY * h;
   const legStartY = p.legStartY * h;
 
-  // Derived adaptive anatomical scale from eye distance so warps fit any portrait crop
+  // Derived adaptive anatomical scale from eye distance
   const eyeDist = Math.max(minSide * 0.08, Math.abs(eyeRx - eyeLx));
   const eyeRad = eyeDist * 0.44;
   const eyeRadSq = eyeRad * eyeRad;
@@ -62,23 +74,37 @@ export function applyMultiPointReshape(
   const jawRad = eyeDist * 1.05;
   const jawRadSq = jawRad * jawRad;
 
+  // Anatomical shoulder & waist zones derived cleanly below jawline
+  const shoulderY = Math.min(h * 0.85, jawY + eyeDist * 1.65);
+  const shoulderRy = eyeDist * 1.15;
+  const shoulderRx = Math.min(w * 0.46, eyeDist * 2.5);
+
+  const waistY = Math.min(h * 0.92, legStartY - eyeDist * 0.55);
+  const waistRy = Math.max(h * 0.14, eyeDist * 1.45);
+  const waistRx = Math.min(w * 0.44, eyeDist * 2.15);
+
   // Calibrated natural strength factors
   const vLineAmt = (reshape.vLineJaw / 100) * 0.24;
   const noseAmt = (reshape.noseSlim / 100) * 0.22;
   const eyeAmt = (reshape.eyeEnlarge / 100) * 0.26;
   const lipAmt = (reshape.lipPlump / 100) * 0.22;
-  const legAmt = (reshape.legStretch / 100) * 0.19; // elongates lower frame up to ~19%
+  const legAmt = (reshape.legStretch / 100) * 0.19;
+  const waistAmt = ((reshape.waistSlim ?? 0) / 100) * 0.22;
+  const shoulderAmt = ((reshape.shoulderSlim ?? 0) / 100) * 0.18;
+
+  const useBgProtect = Boolean(reshape.bgProtect && subjectMask);
+  const maskW = subjectMask?.width ?? 0;
+  const maskH = subjectMask?.height ?? 0;
+  const maskProbs = subjectMask?.probs ?? null;
 
   const maxX = w - 1.001;
   const maxY = h - 1.001;
 
   for (let y = 0; y < h; y++) {
-    // 1. Lower-body vertical leg elongation (compresses source y smoothly below legStartY)
     let baseSy = y;
     if (legAmt > 0 && y > legStartY && h - legStartY > 12) {
       const span = h - legStartY;
-      const t = (y - legStartY) / span; // 0..1
-      // Smooth ease-in stretch so waist transition has zero seam
+      const t = (y - legStartY) / span;
       const ease = t * t * (3 - 2 * t);
       baseSy = y - ease * legAmt * span * 0.55;
     }
@@ -99,20 +125,42 @@ export function applyMultiPointReshape(
     const dyJawSq = dyJaw * dyJaw;
     const checkJaw = vLineAmt > 0 && dyJawSq < jawRadSq;
 
+    const dyShoulder = (y - shoulderY) / shoulderRy;
+    const dyShoulderSq = dyShoulder * dyShoulder;
+    const checkShoulder = shoulderAmt > 0 && dyShoulderSq < 1;
+
+    const dyWaist = (y - waistY) / waistRy;
+    const dyWaistSq = dyWaist * dyWaist;
+    const checkWaist = waistAmt > 0 && dyWaistSq < 1;
+
     const rowOffset = y * w;
+    const maskRow = useBgProtect ? Math.min(maskH - 1, ((y / h) * maskH) | 0) * maskW : 0;
 
     for (let x = 0; x < w; x++) {
       let sx = x;
       let sy = baseSy;
 
-      // 2. V-line jawline sculpting (pulls outer left & right cheek/jaw gently inward toward chin)
-      if (checkJaw) {
+      // Foreground weight for Background-Safe Mode (locks background straight!)
+      let fgWeight = 1;
+      if (useBgProtect && maskProbs) {
+        const mx = Math.min(maskW - 1, ((x / w) * maskW) | 0);
+        const prob = maskProbs[maskRow + mx];
+        // Smooth transition right across subject edge so walls stay 100% locked
+        fgWeight = prob <= 0.2 ? 0 : prob >= 0.72 ? 1 : (prob - 0.2) / 0.52;
+      }
+
+      // Apply background-safe modulation to leg elongation as well when enabled
+      if (useBgProtect && sy !== y) {
+        sy = y + (sy - y) * fgWeight;
+      }
+
+      // 2. V-line jawline sculpting (background-safe!)
+      if (checkJaw && fgWeight > 0.01) {
         const dxL = x - jawLx;
         const dSqL = dxL * dxL + dyJawSq;
         if (dSqL < jawRadSq) {
           const f = 1 - dSqL / jawRadSq;
-          const push = f * f * vLineAmt * jawRad * 0.42;
-          // Inverse mapping: pull source outward so rendered pixel shifts inward toward faceCx
+          const push = f * f * vLineAmt * jawRad * 0.42 * fgWeight;
           sx -= push;
           sy -= push * 0.16;
         }
@@ -120,13 +168,13 @@ export function applyMultiPointReshape(
         const dSqR = dxR * dxR + dyJawSq;
         if (dSqR < jawRadSq) {
           const f = 1 - dSqR / jawRadSq;
-          const push = f * f * vLineAmt * jawRad * 0.42;
+          const push = f * f * vLineAmt * jawRad * 0.42 * fgWeight;
           sx += push;
           sy -= push * 0.16;
         }
       }
 
-      // 3. Nose slimming (horizontal pinch toward nose bridge centerline)
+      // 3. Nose slimming
       if (checkNose) {
         const dxN = (x - faceCx) / noseRx;
         const distSqN = dxN * dxN + dyNoseSq;
@@ -136,7 +184,7 @@ export function applyMultiPointReshape(
         }
       }
 
-      // 4. Subtle natural eye enlargement (outward spherical magnification)
+      // 4. Eye enlargement
       if (checkEyes) {
         const dxEL = x - eyeLx;
         const dSqEL = dxEL * dxEL + dyEyeSq;
@@ -157,7 +205,7 @@ export function applyMultiPointReshape(
         }
       }
 
-      // 5. Lip plumping (gentle vertical fullness expansion)
+      // 5. Lip plumping
       if (checkLip) {
         const dxLip = (x - faceCx) / lipRx;
         const dSqLip = dxLip * dxLip + dyLipSq;
@@ -167,9 +215,28 @@ export function applyMultiPointReshape(
         }
       }
 
+      // 6. Shoulder slimming (background-safe!)
+      if (checkShoulder && fgWeight > 0.01) {
+        const dxS = (x - faceCx) / shoulderRx;
+        const distSqS = dxS * dxS + dyShoulderSq;
+        if (distSqS < 1) {
+          const f = (1 - distSqS) * (1 - distSqS);
+          sx += (x - faceCx) * shoulderAmt * f * fgWeight;
+        }
+      }
+
+      // 7. Waist slimming (background-safe!)
+      if (checkWaist && fgWeight > 0.01) {
+        const dxW = (x - faceCx) / waistRx;
+        const distSqW = dxW * dxW + dyWaistSq;
+        if (distSqW < 1) {
+          const f = (1 - distSqW) * (1 - distSqW);
+          sx += (x - faceCx) * waistAmt * f * fgWeight;
+        }
+      }
+
       const dstIdx = (rowOffset + x) * 4;
 
-      // Fast copy when untouched
       if (sx === x && sy === y) {
         dst[dstIdx] = src[dstIdx];
         dst[dstIdx + 1] = src[dstIdx + 1];
@@ -178,7 +245,6 @@ export function applyMultiPointReshape(
         continue;
       }
 
-      // Bilinear interpolation for silky-smooth anti-aliased contours
       const csx = sx < 0 ? 0 : sx > maxX ? maxX : sx;
       const csy = sy < 0 ? 0 : sy > maxY ? maxY : sy;
       const x0 = csx | 0;

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1c1c22" />
+      <stop offset="100%" stop-color="#09090b" />
+    </linearGradient>
+    <linearGradient id="coral" x1="12" y1="50" x2="38" y2="14" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f43f5e" />
+      <stop offset="55%" stop-color="#fb7185" />
+      <stop offset="100%" stop-color="#fda4af" />
+    </linearGradient>
+    <linearGradient id="pearl" x1="34" y1="14" x2="52" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fef3c7" />
+      <stop offset="100%" stop-color="#f5cba7" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#bg)" />
+  <rect x="1.5" y="1.5" width="61" height="61" rx="14.5" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.5" />
+  <circle cx="32" cy="32" r="20" stroke="url(#coral)" stroke-width="5.5" stroke-dasharray="17 4.5" stroke-linecap="round" />
+  <circle cx="32" cy="32" r="20" stroke="url(#pearl)" stroke-width="5.5" stroke-dasharray="17 46" stroke-dashoffset="-19" stroke-linecap="round" />
+  <circle cx="32" cy="32" r="7.5" fill="#09090b" stroke="#fda4af" stroke-opacity="0.35" stroke-width="1.5" />
+</svg>

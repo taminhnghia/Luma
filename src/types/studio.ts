@@ -10,6 +10,77 @@ export type SuperResScale = 1 | 2 | 4;
 
 export type LipToneId = "rose" | "peach" | "terracotta" | "cherry" | "berry" | "coral";
 
+export type HairToneId =
+  | "natural"
+  | "ash_brown"
+  | "milk_tea"
+  | "rose_pink"
+  | "smoke_gray"
+  | "wine_red"
+  | "midnight_blue"
+  | "platinum_gold"
+  | "lavender";
+
+export type EyeLensId =
+  | "none"
+  | "hazel"
+  | "emerald"
+  | "ocean"
+  | "gray_mist"
+  | "amber_gold"
+  | "violet_dream";
+
+export type EyeshadowToneId =
+  | "none"
+  | "peach_shimmer"
+  | "rose_bronze"
+  | "smoky_cocoa"
+  | "champagne"
+  | "berry_plush";
+
+export interface MakeupConfig {
+  eyeliner: number;       // 0..100
+  lashes: number;         // 0..100
+  eyebrow: number;        // 0..100
+  eyeshadow: number;      // 0..100
+  eyeshadowTone: EyeshadowToneId;
+  eyeLens: EyeLensId;
+  lensOpacity: number;    // 0..100
+  catchlight: number;     // 0..100
+}
+
+export type SkyPresetId =
+  | "none"
+  | "golden_sunset"
+  | "pink_clouds"
+  | "clear_azure"
+  | "starry_night"
+  | "aurora_mist";
+
+export type StickerTextStyle = "clean" | "neon" | "pill" | "comic" | "glow";
+
+export interface StickerItem {
+  id: string;
+  kind: "emoji" | "badge" | "text";
+  content: string;
+  x: number;        // 0..1 normalized
+  y: number;        // 0..1 normalized
+  scale: number;    // 0.5..2.4
+  rotation: number; // -45..45 deg
+  color?: string;
+  style?: StickerTextStyle;
+}
+
+export type DoodleBrushType = "neon" | "glitter" | "heart" | "marker";
+
+export interface DoodleStroke {
+  id: string;
+  brush: DoodleBrushType;
+  color: string;
+  size: number; // 1..10
+  points: Array<{ x: number; y: number }>;
+}
+
 export type RelightDirection = "none" | "left" | "right" | "front" | "sunset";
 
 export type RetouchBrushMode = "none" | "heal" | "brighten" | "erase";
@@ -38,11 +109,14 @@ export interface ReshapePoints {
 }
 
 export interface ReshapeConfig {
-  vLineJaw: number;    // 0..100
-  noseSlim: number;    // 0..100
-  eyeEnlarge: number;  // 0..100
-  lipPlump: number;    // 0..100
-  legStretch: number;  // 0..100
+  vLineJaw: number;     // 0..100
+  noseSlim: number;     // 0..100
+  eyeEnlarge: number;   // 0..100
+  lipPlump: number;     // 0..100
+  legStretch: number;   // 0..100
+  waistSlim: number;    // 0..100
+  shoulderSlim: number; // 0..100
+  bgProtect: boolean;   // Lock background using AI subject mask to prevent warping walls
   points: ReshapePoints;
 }
 
@@ -84,6 +158,66 @@ export interface CutoutConfig {
   refineStrokes: CutoutRefineStroke[];
 }
 
+export type HslBandId =
+  | "red"
+  | "orange"
+  | "yellow"
+  | "green"
+  | "aqua"
+  | "blue"
+  | "purple"
+  | "magenta";
+
+export interface HslBandAdjustment {
+  h: number; // -50..50
+  s: number; // -50..50
+  l: number; // -50..50
+}
+
+export type HslConfig = Record<HslBandId, HslBandAdjustment>;
+
+export interface ToneCurveConfig {
+  blacks: number;     // -40..40
+  shadows: number;    // -40..40
+  midtones: number;   // -40..40
+  highlights: number; // -40..40
+  whites: number;     // -40..40
+}
+
+export type CropAspectId = "original" | "1:1" | "4:5" | "3:4" | "9:16" | "16:9" | "3:2";
+
+export interface CropTransformConfig {
+  aspect: CropAspectId;
+  rotateDeg: number;    // -45..45
+  flipH: boolean;
+  flipV: boolean;
+  perspectiveX: number; // -30..30
+  perspectiveY: number; // -30..30
+}
+
+export type ArtStyleId =
+  | "none"
+  | "anime_ink"
+  | "watercolor"
+  | "pencil_sketch"
+  | "oil_paint"
+  | "pop_art";
+
+export type WatermarkStyleId =
+  | "minimal_sig"
+  | "exif_bar"
+  | "corner_stamp"
+  | "diagonal_protect";
+
+export interface WatermarkConfig {
+  enabled: boolean;
+  style: WatermarkStyleId;
+  authorName: string;
+  cameraSpec: string;
+  locationText: string;
+  opacity: number; // 20..100
+}
+
 export interface BeautyConfig {
   // Core Skin & Face Retouch
   skinSmooth: number;     // 0..100
@@ -99,16 +233,29 @@ export interface BeautyConfig {
   // Smart Cutout & Backdrop Replacement
   cutout: CutoutConfig;
 
-  // Virtual Makeup & Portrait Studio
+  // Virtual Makeup, Hair Salon & Portrait Studio
   lipTint: number;          // 0..100
   lipTone: LipToneId;
   teethWhiten: number;      // 0..100
+  contour: number;          // 0..100 subtle 3D face sculpt
+  darkCircleRemove: number; // 0..100 under-eye dark circle lift
+  wrinkleSmooth: number;    // 0..100 smile-line & fine wrinkle soften
+  evenSkinTone: number;     // 0..100 local facial lighting & tone balance
+  makeup: MakeupConfig;
+  hairTone: HairToneId;
+  hairColorStrength: number; // 0..100
+  hairShine: number;        // 0..100 hair gloss & volume sheen
   portraitBokeh: number;    // 0..100 optical background depth blur
   bokehFocusX: number;      // 0..1
   bokehFocusY: number;      // 0..1
   relightMode: RelightDirection;
   relightIntensity: number; // 0..100
+  skyPreset: SkyPresetId;
+  skyStrength: number;      // 0..100
+  sunbeamIntensity: number; // 0..100 diagonal sunlight god rays
   retouchStrokes: RetouchStroke[];
+  stickers: StickerItem[];
+  doodles: DoodleStroke[];
 
   // Super-Resolution & Clarity
   superResScale: SuperResScale; // 1 | 2 | 4
@@ -123,6 +270,20 @@ export interface BeautyConfig {
   warmth: number;         // -50..50
   saturation: number;     // -50..50
   vibrance: number;       // -50..50
+
+  // Pro Color Grading: 8-Band HSL & 5-Point Tone Curve
+  hsl: HslConfig;
+  toneCurve: ToneCurveConfig;
+
+  // Crop, Straighten & Perspective
+  crop: CropTransformConfig;
+
+  // Artistic Style Engine
+  artStyle: ArtStyleId;
+  artStyleStrength: number; // 0..100
+
+  // Signature & Camera EXIF Watermark Frame
+  watermark: WatermarkConfig;
 
   // Atmosphere & Film
   bloom: number;          // 0..100
@@ -192,6 +353,8 @@ export interface SetlogEntry {
   upscaled: SuperResScale;
 }
 
+export type CameraProMode = "standard" | "glow" | "photobooth" | "film" | "timestamp";
+
 export type VideoAspectRatio = "9:16" | "4:5" | "1:1" | "16:9";
 export type VideoResolution = "1080p" | "2k";
 export type VideoMotionStyle =
@@ -201,6 +364,7 @@ export type VideoMotionStyle =
   | "beatFlash"
   | "bokehDream"
   | "polaroidDrop"
+  | "infiniteZoom"
   | "slideshow";
 export type VideoAudioTrack = "none" | "lofi" | "sparkle" | "pulse";
 
@@ -258,6 +422,17 @@ export interface AiAnalyzeResponse {
   recipeNameVi: string;
   moodVi: string;
   captionsVi: string[];
+  adjustments: Partial<BeautyConfig>;
+}
+
+export interface AiStylistResponse {
+  faceShapeVi: string;
+  undertoneVi: string;
+  hairAdviceVi: string;
+  outfitAdviceVi: string;
+  recommendedHairTone: HairToneId;
+  recommendedLipTone: LipToneId;
+  recommendedFilterId: string;
   adjustments: Partial<BeautyConfig>;
 }
 

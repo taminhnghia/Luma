@@ -311,7 +311,7 @@ export default function QuoteCardStudio({
   };
 
   return (
-    <div className="h-[calc(100dvh-104px)] lg:h-auto flex flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-6 overflow-hidden lg:overflow-visible">
+    <div className="h-[calc(100dvh-92px)] landscape:max-lg:h-[calc(100dvh-42px)] lg:h-[calc(100dvh-92px)] lg:min-h-[600px] flex flex-col landscape:max-lg:grid landscape:max-lg:grid-cols-[minmax(0,1fr)_280px] lg:grid lg:grid-cols-[224px_minmax(0,1fr)_336px] xl:grid-cols-[248px_minmax(0,1fr)_356px] lg:gap-4 overflow-hidden">
       <input
         ref={bgUploadRef}
         type="file"
@@ -320,16 +320,133 @@ export default function QuoteCardStudio({
         className="hidden"
       />
 
-      {/* TOP (Mobile) / LEFT (Desktop): Always-Visible Quote Preview */}
-      <section className="flex-1 min-h-0 flex flex-col bg-[#09090b] lg:rounded-2xl lg:bg-[#111115] lg:border lg:border-zinc-800/80 lg:overflow-hidden">
-        <div className="shrink-0 flex items-center justify-between gap-1.5 px-2.5 lg:px-3.5 py-2 lg:border-b lg:border-zinc-800/70">
-          <div className="flex items-center gap-1">
+      {/* DESKTOP LEFT COLUMN: Background Picker, Gradients & Card Templates */}
+      <aside className="hidden lg:flex flex-col min-w-0 h-full bg-[#111115] border border-zinc-800/80 rounded-2xl overflow-hidden">
+        <div className="shrink-0 p-3 border-b border-zinc-800/70 space-y-2">
+          <h2 className="text-xs font-semibold text-zinc-200 tracking-tight">Ảnh nền & Bố cục</h2>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => bgUploadRef.current?.click()}
+              className="h-8 px-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-[11px] font-medium text-zinc-100 flex items-center justify-center gap-1 whitespace-nowrap transition-colors"
+            >
+              <ImagePlus className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <span>Tải nền</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setBgMode("editor")}
+              className={`h-8 px-2 rounded-lg text-[11px] font-medium whitespace-nowrap transition-colors ${
+                bgMode === "editor"
+                  ? "bg-rose-500 text-white"
+                  : "bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300"
+              }`}
+            >
+              Ảnh đang sửa
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto studio-scroll p-3 space-y-4">
+          {/* Card Templates */}
+          <div className="space-y-2">
+            <h3 className="text-xs font-semibold text-zinc-400">Mẫu bố cục</h3>
+            <div className="grid grid-cols-2 gap-1.5">
+              {TEMPLATES.map((tpl) => {
+                const active = !config.depthTextBehind && config.template === tpl.id;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => setConfig((prev) => ({ ...prev, template: tpl.id, depthTextBehind: false }))}
+                    className={`h-8 px-2 rounded-lg text-[11px] font-medium truncate transition-colors ${
+                      active
+                        ? "bg-rose-500 text-white"
+                        : "bg-zinc-900 hover:bg-zinc-800 border border-zinc-800/70 text-zinc-300"
+                    }`}
+                  >
+                    {tpl.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Sample Portrait Backgrounds */}
+          <div className="pt-3 border-t border-zinc-800/70 space-y-2">
+            <h3 className="text-xs font-semibold text-zinc-400">Ảnh nền mẫu</h3>
+            <div className="grid grid-cols-2 gap-2">
+              {SAMPLE_ASSETS.map((sample) => {
+                const active = bgMode === "custom" && customBgUrl === sample.url;
+                return (
+                  <button
+                    key={sample.id}
+                    type="button"
+                    onClick={() => {
+                      setCustomBgUrl(sample.url);
+                      setBgMode("custom");
+                    }}
+                    className={`relative aspect-[4/5] rounded-xl overflow-hidden border transition-all ${
+                      active ? "border-rose-500 ring-2 ring-rose-500/35" : "border-zinc-800 hover:border-zinc-600"
+                    }`}
+                    title={sample.title}
+                  >
+                    <img
+                      src={sample.url}
+                      alt={sample.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Gradient Backdrops */}
+          <div className="pt-3 border-t border-zinc-800/70 space-y-2">
+            <h3 className="text-xs font-semibold text-zinc-400">Nền màu nghệ thuật</h3>
+            <div className="grid grid-cols-4 gap-1.5">
+              {QUOTE_GRADIENT_BACKDROPS.map((grad) => (
+                <button
+                  key={grad.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedGradient(grad);
+                    setBgMode("gradient");
+                    setConfig((p) => ({
+                      ...p,
+                      depthTextBehind: false,
+                      colorTheme: grad.id === "warm_paper" ? "ink" : p.colorTheme === "ink" ? "white" : p.colorTheme,
+                    }));
+                  }}
+                  className={`aspect-square rounded-lg border-2 transition-transform hover:scale-105 ${
+                    bgMode === "gradient" && selectedGradient.id === grad.id
+                      ? "border-rose-500"
+                      : "border-zinc-800"
+                  }`}
+                  style={{
+                    background: `linear-gradient(135deg, ${grad.colors[0]}, ${grad.colors[1]}, ${grad.colors[2]})`,
+                  }}
+                  title={grad.name}
+                  aria-label={grad.name}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* TOP (Mobile) / CENTER (Desktop): Always-Visible Quote Preview */}
+      <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#09090b] lg:rounded-2xl lg:bg-[#111115] lg:border lg:border-zinc-800/80 overflow-hidden">
+        <div className="shrink-0 flex items-center justify-between gap-1 px-2 lg:px-3.5 py-1.5 lg:py-2 lg:border-b lg:border-zinc-800/70 min-w-0">
+          <div className="flex items-center gap-0.5 sm:gap-1 min-w-0">
             {RATIOS.map((r) => (
               <button
                 key={r.id}
                 type="button"
                 onClick={() => setConfig((prev) => ({ ...prev, aspectRatio: r.id }))}
-                className={`h-8 px-2 rounded-lg text-xs font-mono-nums font-medium ${
+                className={`h-7 lg:h-8 px-1.5 lg:px-2 rounded-lg text-[11px] lg:text-xs font-mono-nums font-medium whitespace-nowrap ${
                   config.aspectRatio === r.id ? "bg-zinc-100 text-zinc-950" : "text-zinc-400 hover:text-white"
                 }`}
               >
@@ -338,19 +455,20 @@ export default function QuoteCardStudio({
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               disabled={bgMode === "gradient"}
               onClick={() => setConfig((prev) => ({ ...prev, depthTextBehind: !prev.depthTextBehind }))}
-              className={`h-8 px-2.5 rounded-lg text-xs font-medium flex items-center gap-1 whitespace-nowrap disabled:opacity-40 ${
+              className={`h-7 lg:h-8 px-2 lg:px-2.5 rounded-lg text-[11px] lg:text-xs font-medium flex items-center gap-1 whitespace-nowrap disabled:opacity-40 ${
                 config.depthTextBehind && bgMode !== "gradient"
                   ? "bg-rose-500 text-white"
                   : "bg-zinc-900 text-zinc-200"
               }`}
+              title="Đặt chữ sau người"
             >
               <Layers className="w-3.5 h-3.5" />
-              <span>Sau Người</span>
+              <span className="landscape:max-lg:hidden">Sau Người</span>
             </button>
 
             <button
@@ -358,7 +476,7 @@ export default function QuoteCardStudio({
               onClick={handleSaveCardToJournal}
               disabled={saving}
               aria-label="Lưu Nhật Ký"
-              className="hidden sm:flex w-8 h-8 rounded-lg bg-zinc-900 text-zinc-200 items-center justify-center"
+              className="hidden lg:flex w-8 h-8 rounded-lg bg-zinc-900 text-zinc-200 items-center justify-center"
             >
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
             </button>
@@ -367,7 +485,7 @@ export default function QuoteCardStudio({
               type="button"
               onClick={handleTurnIntoVideo}
               aria-label="Làm Video"
-              className="hidden sm:flex w-8 h-8 rounded-lg bg-zinc-900 text-zinc-200 items-center justify-center"
+              className="hidden lg:flex w-8 h-8 rounded-lg bg-zinc-900 text-zinc-200 items-center justify-center"
             >
               <Film className="w-3.5 h-3.5" />
             </button>
@@ -376,15 +494,15 @@ export default function QuoteCardStudio({
               type="button"
               onClick={handleExportQuote}
               disabled={exporting}
-              className="h-8 px-3 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
+              className="h-7 lg:h-8 px-2.5 lg:px-3 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-[11px] lg:text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
             >
               {exporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-              <span>Lưu HD</span>
+              <span>Lưu</span>
             </button>
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 lg:min-h-[540px] lg:max-h-[68vh] flex items-center justify-center p-2.5 lg:p-5 overflow-hidden">
+        <div className="flex-1 min-h-0 flex items-center justify-center p-2 lg:p-5 overflow-hidden">
           <canvas
             ref={previewCanvasRef}
             className="max-w-full max-h-full w-auto h-auto rounded-xl shadow-2xl shadow-black/70 border border-zinc-800/70"
@@ -392,9 +510,9 @@ export default function QuoteCardStudio({
         </div>
       </section>
 
-      {/* BOTTOM (Mobile Zero-Scroll Dock) / RIGHT (Desktop Clean Panel) */}
-      <aside className="shrink-0 w-full bg-[#111115] border-t lg:border border-zinc-800/80 lg:rounded-2xl flex flex-col overflow-hidden">
-        <div className="p-3.5 lg:p-4 max-h-[215px] lg:max-h-[68vh] overflow-y-auto studio-scroll space-y-3">
+      {/* BOTTOM (Portrait Compact Dock) / RIGHT (Landscape & Desktop Side Panel) */}
+      <aside className="shrink-0 w-full min-w-0 landscape:max-lg:h-full lg:h-full bg-[#111115] border-t landscape:max-lg:border-t-0 landscape:max-lg:border-l lg:border border-zinc-800/80 lg:rounded-2xl flex flex-col overflow-hidden">
+        <div className="order-1 landscape:max-lg:order-2 lg:order-2 p-2.5 lg:p-4 max-h-[185px] landscape:max-lg:max-h-none landscape:max-lg:flex-1 lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto studio-scroll space-y-2.5">
           {panelTab === "content" && (
             <>
               <textarea
@@ -662,8 +780,8 @@ export default function QuoteCardStudio({
           )}
         </div>
 
-        {/* Clean Minimal 3-Tab Bottom Bar */}
-        <div className="grid grid-cols-3 border-t border-zinc-800/80 bg-[#0d0d10]">
+        {/* Compact 3-Tab Bar (Bottom in Portrait, Top in Landscape & Desktop) */}
+        <div className="order-2 landscape:max-lg:order-1 lg:order-1 shrink-0 grid grid-cols-3 border-t landscape:max-lg:border-t-0 landscape:max-lg:border-b lg:border-t-0 lg:border-b border-zinc-800/80 bg-[#0d0d10]">
           {([
             { id: "content" as QuotePanelTab, label: "Nội Dung" },
             { id: "style" as QuotePanelTab, label: "Bố Cục & Chữ" },
@@ -673,12 +791,12 @@ export default function QuoteCardStudio({
               key={t.id}
               type="button"
               onClick={() => setPanelTab(t.id)}
-              className={`relative min-h-[44px] text-xs font-medium transition-colors ${
+              className={`relative h-[40px] text-xs font-medium transition-colors ${
                 panelTab === t.id ? "text-rose-400" : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
               {panelTab === t.id && (
-                <span className="absolute top-0 inset-x-4 h-[2px] bg-rose-500 rounded-full" />
+                <span className="absolute top-0 landscape:max-lg:top-auto landscape:max-lg:bottom-0 lg:top-auto lg:bottom-0 inset-x-4 h-[2px] bg-rose-500 rounded-full" />
               )}
               {t.label}
             </button>

@@ -1,13 +1,26 @@
 import type {
+  ArtStyleId,
   BackdropStyleId,
   BeautyConfig,
   BeautyQuickRecipe,
+  CropAspectId,
+  CropTransformConfig,
   CutoutConfig,
   CutoutEffectId,
+  EyeLensId,
+  EyeshadowToneId,
   FilterPreset,
+  HairToneId,
+  HslBandId,
+  HslConfig,
   LipToneId,
+  MakeupConfig,
   ReshapeConfig,
   SampleAsset,
+  SkyPresetId,
+  ToneCurveConfig,
+  WatermarkConfig,
+  WatermarkStyleId,
 } from "../types/studio";
 
 export const LIP_TONE_PRESETS: Array<{ id: LipToneId; name: string; rgb: [number, number, number]; hex: string }> = [
@@ -18,6 +31,121 @@ export const LIP_TONE_PRESETS: Array<{ id: LipToneId; name: string; rgb: [number
   { id: "berry", name: "Hồng Berry", rgb: [176, 62, 108], hex: "#b03e6c" },
   { id: "coral", name: "San Hô", rgb: [232, 102, 94], hex: "#e8665e" },
 ];
+
+export const HAIR_TONE_PRESETS: Array<{
+  id: HairToneId;
+  name: string;
+  rgb: [number, number, number];
+  hex: string;
+}> = [
+  { id: "natural", name: "Tóc Gốc", rgb: [38, 34, 34], hex: "#27272a" },
+  { id: "ash_brown", name: "Nâu Tây Lạnh", rgb: [138, 108, 86], hex: "#8a6c56" },
+  { id: "milk_tea", name: "Trà Sữa Kem", rgb: [178, 146, 116], hex: "#b29274" },
+  { id: "rose_pink", name: "Hồng Khói", rgb: [204, 122, 146], hex: "#cc7a92" },
+  { id: "smoke_gray", name: "Xám Khói", rgb: [148, 154, 166], hex: "#949aa6" },
+  { id: "wine_red", name: "Đỏ Rượu", rgb: [162, 54, 72], hex: "#a23648" },
+  { id: "midnight_blue", name: "Xanh Đen", rgb: [56, 86, 148], hex: "#385694" },
+  { id: "platinum_gold", name: "Vàng Bạch Kim", rgb: [214, 188, 134], hex: "#d6bc86" },
+  { id: "lavender", name: "Tím Oải Hương", rgb: [152, 118, 188], hex: "#9876bc" },
+];
+
+export const EYE_LENS_PRESETS: Array<{
+  id: EyeLensId;
+  name: string;
+  hex: string;
+  ringHex: string;
+}> = [
+  { id: "none", name: "Mắt Gốc", hex: "#27272a", ringHex: "#18181b" },
+  { id: "hazel", name: "Nâu Hạt Dẻ", hex: "#b07d4b", ringHex: "#5c3b1e" },
+  { id: "gray_mist", name: "Xám Tây", hex: "#94a3b8", ringHex: "#334155" },
+  { id: "ocean", name: "Xanh Biển", hex: "#38bdf8", ringHex: "#1e3a8a" },
+  { id: "emerald", name: "Ngọc Lục Bảo", hex: "#34d399", ringHex: "#065f46" },
+  { id: "amber_gold", name: "Hổ Phách", hex: "#f59e0b", ringHex: "#78350f" },
+  { id: "violet_dream", name: "Tím Khói", hex: "#a78bfa", ringHex: "#4c1d95" },
+];
+
+export const EYESHADOW_PRESETS: Array<{
+  id: EyeshadowToneId;
+  name: string;
+  hex: string;
+  shimmerHex: string;
+}> = [
+  { id: "none", name: "Tắt", hex: "#3f3f46", shimmerHex: "#52525b" },
+  { id: "peach_shimmer", name: "Đào Nhũ", hex: "#f59e8b", shimmerHex: "#fde68a" },
+  { id: "rose_bronze", name: "Hồng Đất", hex: "#c96f7b", shimmerHex: "#fbcfe8" },
+  { id: "champagne", name: "Sâm Panh", hex: "#d6b384", shimmerHex: "#fef3c7" },
+  { id: "smoky_cocoa", name: "Nâu Khói", hex: "#7c5746", shimmerHex: "#d6b99c" },
+  { id: "berry_plush", name: "Dâu Rượu", hex: "#9d446e", shimmerHex: "#f9a8d4" },
+];
+
+export const SKY_PRESETS: Array<{
+  id: SkyPresetId;
+  name: string;
+  swatch: [string, string];
+}> = [
+  { id: "none", name: "Trời Gốc", swatch: ["#3f3f46", "#18181b"] },
+  { id: "golden_sunset", name: "Hoàng Hôn", swatch: ["#fb923c", "#f43f5e"] },
+  { id: "pink_clouds", name: "Mây Hồng", swatch: ["#f9a8d4", "#93c5fd"] },
+  { id: "clear_azure", name: "Trời Xanh", swatch: ["#38bdf8", "#bae6fd"] },
+  { id: "starry_night", name: "Đêm Sao", swatch: ["#1e1b4b", "#3b82f6"] },
+  { id: "aurora_mist", name: "Cực Quang", swatch: ["#34d399", "#818cf8"] },
+];
+
+export const STICKER_PACKS: Array<{
+  category: string;
+  items: Array<{ kind: "emoji" | "badge"; content: string; color?: string }>;
+}> = [
+  {
+    category: "Y2K & Lấp Lánh",
+    items: [
+      { kind: "emoji", content: "✨" },
+      { kind: "emoji", content: "🦋" },
+      { kind: "emoji", content: "🎀" },
+      { kind: "emoji", content: "💫" },
+      { kind: "emoji", content: "🪩" },
+      { kind: "emoji", content: "🫧" },
+      { kind: "badge", content: "GLOW UP", color: "#f43f5e" },
+      { kind: "badge", content: "2026 VIBE", color: "#8b5cf6" },
+    ],
+  },
+  {
+    category: "Nhật Ký & Cảm Xúc",
+    items: [
+      { kind: "emoji", content: "🤍" },
+      { kind: "emoji", content: "🌸" },
+      { kind: "emoji", content: "☕" },
+      { kind: "emoji", content: "🧸" },
+      { kind: "emoji", content: "🍓" },
+      { kind: "emoji", content: "🌙" },
+      { kind: "badge", content: "DAILY MOOD", color: "#f59e0b" },
+      { kind: "badge", content: "MEMORIES", color: "#10b981" },
+    ],
+  },
+  {
+    category: "Film & Lễ Hội",
+    items: [
+      { kind: "emoji", content: "🎞️" },
+      { kind: "emoji", content: "📸" },
+      { kind: "emoji", content: "🎄" },
+      { kind: "emoji", content: "🥂" },
+      { kind: "emoji", content: "🎇" },
+      { kind: "emoji", content: "✈️" },
+      { kind: "badge", content: "35MM FILM", color: "#fb923c" },
+      { kind: "badge", content: "SPECIAL DAY", color: "#ec4899" },
+    ],
+  },
+];
+
+export const DEFAULT_MAKEUP_CONFIG: MakeupConfig = {
+  eyeliner: 0,
+  lashes: 0,
+  eyebrow: 0,
+  eyeshadow: 0,
+  eyeshadowTone: "peach_shimmer",
+  eyeLens: "none",
+  lensOpacity: 55,
+  catchlight: 0,
+};
 
 export const BACKDROP_PRESETS: Array<{
   id: BackdropStyleId;
@@ -51,6 +179,9 @@ export const DEFAULT_RESHAPE_CONFIG: ReshapeConfig = {
   eyeEnlarge: 0,
   lipPlump: 0,
   legStretch: 0,
+  waistSlim: 0,
+  shoulderSlim: 0,
+  bgProtect: true,
   points: {
     faceCenterX: 0.5,
     faceCenterY: 0.36,
@@ -75,6 +206,92 @@ export const DEFAULT_CUTOUT_CONFIG: CutoutConfig = {
   refineStrokes: [],
 };
 
+export const HSL_BAND_META: Array<{
+  id: HslBandId;
+  label: string;
+  hex: string;
+  centerDeg: number;
+}> = [
+  { id: "red", label: "Đỏ", hex: "#ef4444", centerDeg: 0 },
+  { id: "orange", label: "Cam", hex: "#f97316", centerDeg: 32 },
+  { id: "yellow", label: "Vàng", hex: "#eab308", centerDeg: 60 },
+  { id: "green", label: "Lá", hex: "#22c55e", centerDeg: 120 },
+  { id: "aqua", label: "Ngọc", hex: "#06b6d4", centerDeg: 180 },
+  { id: "blue", label: "Lam", hex: "#3b82f6", centerDeg: 228 },
+  { id: "purple", label: "Tím", hex: "#a855f7", centerDeg: 276 },
+  { id: "magenta", label: "Hồng", hex: "#ec4899", centerDeg: 324 },
+];
+
+export function createDefaultHslConfig(): HslConfig {
+  return {
+    red: { h: 0, s: 0, l: 0 },
+    orange: { h: 0, s: 0, l: 0 },
+    yellow: { h: 0, s: 0, l: 0 },
+    green: { h: 0, s: 0, l: 0 },
+    aqua: { h: 0, s: 0, l: 0 },
+    blue: { h: 0, s: 0, l: 0 },
+    purple: { h: 0, s: 0, l: 0 },
+    magenta: { h: 0, s: 0, l: 0 },
+  };
+}
+
+export const DEFAULT_TONE_CURVE_CONFIG: ToneCurveConfig = {
+  blacks: 0,
+  shadows: 0,
+  midtones: 0,
+  highlights: 0,
+  whites: 0,
+};
+
+export const DEFAULT_CROP_CONFIG: CropTransformConfig = {
+  aspect: "original",
+  rotateDeg: 0,
+  flipH: false,
+  flipV: false,
+  perspectiveX: 0,
+  perspectiveY: 0,
+};
+
+export const CROP_ASPECT_OPTIONS: Array<{ id: CropAspectId; label: string }> = [
+  { id: "original", label: "Gốc" },
+  { id: "1:1", label: "1:1" },
+  { id: "4:5", label: "4:5" },
+  { id: "3:4", label: "3:4" },
+  { id: "9:16", label: "9:16" },
+  { id: "3:2", label: "3:2" },
+  { id: "16:9", label: "16:9" },
+];
+
+export const ART_STYLE_PRESETS: Array<{
+  id: ArtStyleId;
+  name: string;
+  subtitle: string;
+  swatch: [string, string];
+}> = [
+  { id: "none", name: "Tắt", subtitle: "Ảnh thật", swatch: ["#3f3f46", "#18181b"] },
+  { id: "anime_ink", name: "Anime Nét Mực", subtitle: "Màu phẳng & viền mực", swatch: ["#f472b6", "#38bdf8"] },
+  { id: "watercolor", name: "Màu Nước", subtitle: "Loang mềm giấy vẽ", swatch: ["#fb923c", "#a78bfa"] },
+  { id: "pencil_sketch", name: "Phác Thảo Chì", subtitle: "Nét chì tinh tế", swatch: ["#e4e4e7", "#52525b"] },
+  { id: "oil_paint", name: "Sơn Dầu", subtitle: "Cọ sơn cổ điển", swatch: ["#f59e0b", "#10b981"] },
+  { id: "pop_art", name: "Pop Art", subtitle: "Tương phản rực rỡ", swatch: ["#f43f5e", "#facc15"] },
+];
+
+export const DEFAULT_WATERMARK_CONFIG: WatermarkConfig = {
+  enabled: false,
+  style: "exif_bar",
+  authorName: "LumaSnap Studio",
+  cameraSpec: "50mm · f/1.8 · 1/250s · ISO 100",
+  locationText: "Sài Gòn, Việt Nam",
+  opacity: 88,
+};
+
+export const WATERMARK_STYLE_OPTIONS: Array<{ id: WatermarkStyleId; label: string }> = [
+  { id: "exif_bar", label: "Khung EXIF Gallery" },
+  { id: "minimal_sig", label: "Ký Tên Góc Dưới" },
+  { id: "corner_stamp", label: "Tem Nhiếp Ảnh" },
+  { id: "diagonal_protect", label: "Bản Quyền Mờ" },
+];
+
 export const DEFAULT_BEAUTY_CONFIG: BeautyConfig = {
   skinSmooth: 38,
   skinBright: 16,
@@ -95,12 +312,25 @@ export const DEFAULT_BEAUTY_CONFIG: BeautyConfig = {
   lipTint: 0,
   lipTone: "rose",
   teethWhiten: 0,
+  contour: 0,
+  darkCircleRemove: 0,
+  wrinkleSmooth: 0,
+  evenSkinTone: 0,
+  makeup: { ...DEFAULT_MAKEUP_CONFIG },
+  hairTone: "natural",
+  hairColorStrength: 0,
+  hairShine: 0,
   portraitBokeh: 0,
   bokehFocusX: 0.5,
   bokehFocusY: 0.42,
   relightMode: "none",
   relightIntensity: 40,
+  skyPreset: "none",
+  skyStrength: 68,
+  sunbeamIntensity: 0,
   retouchStrokes: [],
+  stickers: [],
+  doodles: [],
 
   superResScale: 1,
   denoise: 12,
@@ -113,6 +343,13 @@ export const DEFAULT_BEAUTY_CONFIG: BeautyConfig = {
   warmth: 2,
   saturation: 4,
   vibrance: 10,
+
+  hsl: createDefaultHslConfig(),
+  toneCurve: { ...DEFAULT_TONE_CURVE_CONFIG },
+  crop: { ...DEFAULT_CROP_CONFIG },
+  artStyle: "none",
+  artStyleStrength: 78,
+  watermark: { ...DEFAULT_WATERMARK_CONFIG },
 
   bloom: 10,
   grain: 0,
@@ -143,12 +380,25 @@ export const NEUTRAL_BEAUTY_CONFIG: BeautyConfig = {
   lipTint: 0,
   lipTone: "rose",
   teethWhiten: 0,
+  contour: 0,
+  darkCircleRemove: 0,
+  wrinkleSmooth: 0,
+  evenSkinTone: 0,
+  makeup: { ...DEFAULT_MAKEUP_CONFIG },
+  hairTone: "natural",
+  hairColorStrength: 0,
+  hairShine: 0,
   portraitBokeh: 0,
   bokehFocusX: 0.5,
   bokehFocusY: 0.42,
   relightMode: "none",
   relightIntensity: 0,
+  skyPreset: "none",
+  skyStrength: 0,
+  sunbeamIntensity: 0,
   retouchStrokes: [],
+  stickers: [],
+  doodles: [],
   superResScale: 1,
   denoise: 0,
   clarity: 0,
@@ -159,6 +409,12 @@ export const NEUTRAL_BEAUTY_CONFIG: BeautyConfig = {
   warmth: 0,
   saturation: 0,
   vibrance: 0,
+  hsl: createDefaultHslConfig(),
+  toneCurve: { ...DEFAULT_TONE_CURVE_CONFIG },
+  crop: { ...DEFAULT_CROP_CONFIG },
+  artStyle: "none",
+  artStyleStrength: 0,
+  watermark: { ...DEFAULT_WATERMARK_CONFIG },
   bloom: 0,
   grain: 0,
   vignette: 0,

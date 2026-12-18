@@ -1,6 +1,21 @@
 import type { BeautyConfig, RetouchStroke } from "../types/studio";
-import { applySmartCutoutBackdrop } from "./cutoutEngine";
-import { LIP_TONE_PRESETS, getFilterById } from "./filters";
+import { applySmartCutoutBackdrop, getAiHairMask, getAiPortraitMask } from "./cutoutEngine";
+import { HAIR_TONE_PRESETS, LIP_TONE_PRESETS, getFilterById } from "./filters";
+import {
+  applyFullMakeupOverlay,
+  applySkyAndSunbeams,
+  drawDoodlesAndStickers,
+} from "./makeupAndSkyEngine";
+import {
+  applyArtisticStyle,
+  applyCropAndTransform,
+  applyHslToRgb,
+  applyWatermarkFrame,
+  buildToneCurveLut,
+  hasActiveCropTransform,
+  hasActiveHsl,
+  hasActiveToneCurve,
+} from "./proStudioEngine";
 import { applyMultiPointReshape, hasActiveReshape } from "./reshapeEngine";
 
 function clamp255(v: number): number {
@@ -749,10 +764,16 @@ export function renderBeautyCanvas(
     baseCanvas = buildUpscaledSourceCanvas(source, scale, maxLongEdge);
   }
 
+  const hasCropChange = hasActiveCropTransform(config.crop);
+  if (hasCropChange) {
+    baseCanvas = applyCropAndTransform(baseCanvas, config.crop);
+  }
+
   const w = baseCanvas.width;
   const h = baseCanvas.height;
 
   const hasGeometryChanges =
+    hasCropChange ||
     (config.retouchStrokes && config.retouchStrokes.length > 0) ||
     config.slimFace > 0 ||
     hasActiveReshape(config.reshape);
@@ -767,9 +788,12 @@ export function renderBeautyCanvas(
     applyGentleSlimWarp(baseCanvas, config.slimFace);
   }
 
-  // Multi-point face & body reshape (V-line jaw, nose slim, eye enlarge, lip plump, leg stretch)
+  const portraitMask = getAiPortraitMask(source);
+
+  // Multi-point face & body reshape (V-line jaw, nose slim, eye enlarge, lip plump, waist/shoulder, leg stretch)
+  // Background-safe mode uses MediaPipe portrait mask to keep walls straight!
   if (hasActiveReshape(config.reshape)) {
-    applyMultiPointReshape(baseCanvas, config.reshape);
+    applyMultiPointReshape(baseCanvas, config.reshape, portraitMask);
   }
 
   const ctx = baseCanvas.getContext("2d", { willReadFrequently: true })!;
@@ -777,10 +801,13 @@ export function renderBeautyCanvas(
   const data = origImage.data;
 
   // Build fast GPU-blurred soft layer for frequency-separation skin smoothing, blemish soft,
-  // denoise, and detail unsharp masking — cached across tone/filter drags!
+  // denoise, wrinkle softening, and detail unsharp masking — cached across tone/filter drags!
   const needsSmoothPass =
     config.skinSmooth > 0 ||
     config.blemishSoft > 0 ||
+    (config.darkCircleRemove ?? 0) > 0 ||
+    (config.wrinkleSmooth ?? 0) > 0 ||
+    (config.evenSkinTone ?? 0) > 0 ||
     config.denoise > 0 ||
     config.eyeSharp > 0 ||
     config.clarity > 0 ||
@@ -857,18 +884,58 @@ export function renderBeautyCanvas(
   const lipAmt = (config.lipTint || 0) / 100;
   const lipShade = (LIP_TONE_PRESETS.find((t) => t.id === config.lipTone) ?? LIP_TONE_PRESETS[0]).rgb;
   const teethAmt = (config.teethWhiten || 0) / 100;
+  const contourAmt = (config.contour || 0) / 100;
+  const darkCircleAmt = (config.darkCircleRemove || 0) / 100;
+  const wrinkleAmt = (config.wrinkleSmooth || 0) / 100;
+  const evenToneAmt = (config.evenSkinTone || 0) / 100;
+
+  const hairAmt =
+    config.hairTone && config.hairTone !== "natural" ? (config.hairColorStrength || 0) / 100 : 0;
+  const hairShineAmt = (config.hairShine || 0) / 100;
+  const hairRgb = (HAIR_TONE_PRESETS.find((h) => h.id === config.hairTone) ?? HAIR_TONE_PRESETS[0]).rgb;
+  const neuralHair = hairAmt > 0 || hairShineAmt > 0 ? getAiHairMask(source) : null;
+
+  const facePts = config.reshape?.points;
+  const faceCx = (facePts?.faceCenterX ?? 0.5) * w;
+  const faceCy = (facePts?.faceCenterY ?? 0.38) * h;
+  const eyeLx = (facePts?.eyeLeftX ?? 0.43) * w;
+  const eyeRx = (facePts?.eyeRightX ?? 0.57) * w;
+  const eyeY = (facePts?.eyeY ?? 0.33) * h;
+  const mouthY = (facePts?.mouthY ?? 0.455) * h;
+  const eyeDistPx = Math.max(Math.min(w, h) * 0.08, Math.abs(eyeRx - eyeLx));
+  const underEyeY = eyeY + eyeDistPx * 0.2;
+  const underEyeRx = eyeDistPx * 0.36;
+  const underEyeRy = eyeDistPx * 0.16;
+
+  const curveLut = hasActiveToneCurve(config.toneCurve)
+    ? buildToneCurveLut(config.toneCurve)
+    : null;
+  const hslActive = hasActiveHsl(config.hsl);
 
   const grainStrength = (config.grain / 100) * 26;
   let noiseSeed = 1337;
 
   const len = data.length;
   for (let i = 0; i < len; i += 4) {
+    const pxIdx = i >> 2;
+    const py = (pxIdx / w) | 0;
+    const px = pxIdx - py * w;
+
     let r = data[i];
     let gr = data[i + 1];
     let b = data[i + 2];
 
     const skinMask =
-      smoothAmt > 0 || brightAmt > 0 || rosyAmt > 0 || blemishAmt > 0
+      smoothAmt > 0 ||
+      brightAmt > 0 ||
+      rosyAmt > 0 ||
+      blemishAmt > 0 ||
+      contourAmt > 0 ||
+      darkCircleAmt > 0 ||
+      wrinkleAmt > 0 ||
+      evenToneAmt > 0 ||
+      hairAmt > 0 ||
+      hairShineAmt > 0
         ? computeSkinMask(r, gr, b)
         : 0;
 
@@ -937,6 +1004,61 @@ export function renderBeautyCanvas(
         gr -= blush * 3;
         b += blush * 3.5;
       }
+
+      // 4a-1. Under-Eye Dark Circle Removal (targets crescent zones beneath both eyes)
+      if (darkCircleAmt > 0 && Math.abs(py - underEyeY) < underEyeRy * 1.45) {
+        const dLy = (py - underEyeY) / underEyeRy;
+        const dLx = (px - eyeLx) / underEyeRx;
+        const dRx = (px - eyeRx) / underEyeRx;
+        const distL = dLx * dLx + dLy * dLy;
+        const distR = dRx * dRx + dLy * dLy;
+        const minD = distL < distR ? distL : distR;
+        if (minD < 1) {
+          const wEye = (1 - minD) * (1 - minD) * darkCircleAmt * skinMask;
+          // Brighten shadow & warm out cool/purplish under-eye cast
+          r += wEye * 26;
+          gr += wEye * 22;
+          b += wEye * 15;
+          if (smoothData) {
+            const blend = Math.min(0.75, wEye * 0.72);
+            r += (smoothData[i] - r) * blend;
+            gr += (smoothData[i + 1] - gr) * blend;
+            b += (smoothData[i + 2] - b) * blend;
+          }
+        }
+      }
+
+      // 4a-2. Fine Wrinkle & Nasolabial Smile-Line Softening
+      if (wrinkleAmt > 0 && smoothData) {
+        const sr = smoothData[i];
+        const sg = smoothData[i + 1];
+        const sb = smoothData[i + 2];
+        const curL = 0.299 * r + 0.587 * gr + 0.114 * b;
+        const smL = 0.299 * sr + 0.587 * sg + 0.114 * sb;
+        const creaseDepth = smL - curL;
+        if (creaseDepth > 2 && creaseDepth < 38) {
+          // Stronger around eye corners & nasolabial zone
+          const nearSmile =
+            Math.abs(py - mouthY) < eyeDistPx * 0.55 && Math.abs(px - faceCx) < eyeDistPx * 0.95
+              ? 1.25
+              : 0.85;
+          const lift = Math.min(0.86, wrinkleAmt * skinMask * nearSmile * 0.78);
+          r += (sr - r) * lift;
+          gr += (sg - gr) * lift;
+          b += (sb - b) * lift;
+        }
+      }
+
+      // 4a-3. Even Skin Tone & Local Lighting Balance (softens harsh shadows/hotspots on skin)
+      if (evenToneAmt > 0) {
+        const curL = 0.299 * r + 0.587 * gr + 0.114 * b;
+        const targetL = 176; // radiant balanced skin midpoint
+        const diff = targetL - curL;
+        const balance = diff * evenToneAmt * skinMask * 0.24;
+        r += balance;
+        gr += balance * 0.98;
+        b += balance * 0.95;
+      }
     }
 
     // 4b. Virtual Lip Tint & Natural Teeth Whitening
@@ -958,6 +1080,74 @@ export function renderBeautyCanvas(
         r = r + (gray - r) * (0.55 * wT) + 12 * wT;
         gr = gr + (gray - gr) * (0.55 * wT) + 13 * wT;
         b = b + (gray - b) * (0.55 * wT) + 16 * wT;
+      }
+    }
+
+    // 4c. Subtle 3D Face Contouring (lifts nose bridge/forehead center, softly sculpts cheek perimeter)
+    if (contourAmt > 0 && skinMask > 0.08) {
+      const ndx = (px - faceCx) / (w * 0.22);
+      const ndy = (py - faceCy) / (h * 0.24);
+      const radial = Math.sqrt(ndx * ndx + ndy * ndy);
+      if (radial < 0.45) {
+        // Center T-zone soft highlight
+        const hi = (1 - radial / 0.45) * contourAmt * skinMask * 14;
+        r += hi;
+        gr += hi * 0.98;
+        b += hi * 0.94;
+      } else if (radial > 0.62 && radial < 1.25) {
+        // Cheekbone & jawline subtle bronze sculpt shadow
+        const sh = Math.sin(((radial - 0.62) / 0.63) * Math.PI) * contourAmt * skinMask * 18;
+        r -= sh * 0.72;
+        gr -= sh * 0.95;
+        b -= sh * 1.15;
+      }
+    }
+
+    // 4d. AI Hair Color Dye & Glossy Sheen (MediaPipe Neural Hair Mask + graceful fallback)
+    if (hairAmt > 0 || hairShineAmt > 0) {
+      let hairProb = 0;
+      if (neuralHair) {
+        const mx = Math.min(neuralHair.width - 1, ((px / w) * neuralHair.width) | 0);
+        const my = Math.min(neuralHair.height - 1, ((py / h) * neuralHair.height) | 0);
+        hairProb = neuralHair.probs[my * neuralHair.width + mx];
+        if (hairProb < 0.28) {
+          hairProb = 0;
+        } else {
+          hairProb = Math.min(1, (hairProb - 0.28) / 0.45) * (1 - skinMask * 0.85);
+        }
+      } else {
+        // Instant dark/upper-head hair heuristic while neural hair model warms up
+        const luma = 0.299 * r + 0.587 * gr + 0.114 * b;
+        const ny = py / h;
+        const nx = Math.abs(px / w - 0.5);
+        if (ny < 0.72 && nx < 0.42 && luma < 115 && skinMask < 0.25) {
+          const darkW = Math.max(0, 1 - luma / 115);
+          const posW = Math.max(0, 1 - nx / 0.42) * Math.max(0, 1 - Math.max(0, ny - 0.45) / 0.28);
+          hairProb = darkW * posW * 0.82;
+        }
+      }
+
+      if (hairProb > 0.02) {
+        const luma = 0.299 * r + 0.587 * gr + 0.114 * b;
+        if (hairAmt > 0) {
+          // Preserve real strand highlights & shadows while shifting hue cleanly
+          const toneScale = 0.42 + (luma / 180) * 0.95;
+          const targetR = Math.min(255, hairRgb[0] * toneScale);
+          const targetG = Math.min(255, hairRgb[1] * toneScale);
+          const targetB = Math.min(255, hairRgb[2] * toneScale);
+          const blend = Math.min(0.78, hairProb * hairAmt * 0.76);
+          r = r + (targetR - r) * blend;
+          gr = gr + (targetG - gr) * blend;
+          b = b + (targetB - b) * blend;
+        }
+        if (hairShineAmt > 0) {
+          // Boost specular hair strand highlights for silky salon sheen
+          const spec = Math.max(0, (luma - 52) / 140);
+          const gloss = spec * spec * hairProb * hairShineAmt * 42;
+          r += gloss;
+          gr += gloss * 0.98;
+          b += gloss * 0.96;
+        }
       }
     }
 
@@ -1021,6 +1211,21 @@ export function renderBeautyCanvas(
       b = gray + (b - gray) * satMul;
     }
 
+    // 8b. 5-Point Tone Curve LUT (zero-overhead tonal shaping)
+    if (curveLut) {
+      r = curveLut[clamp255(Math.round(r))];
+      gr = curveLut[clamp255(Math.round(gr))];
+      b = curveLut[clamp255(Math.round(b))];
+    }
+
+    // 8c. 8-Band HSL Pro Color Mixer
+    if (hslActive) {
+      const [hr, hg, hb] = applyHslToRgb(clamp255(r), clamp255(gr), clamp255(b), config.hsl);
+      r = hr;
+      gr = hg;
+      b = hb;
+    }
+
     // 9. Optional Analog Grain
     if (grainStrength > 0.2) {
       noiseSeed = (noiseSeed * 1664525 + 1013904223) >>> 0;
@@ -1052,6 +1257,20 @@ export function renderBeautyCanvas(
     ctx.globalAlpha = Math.min(0.45, (effectiveBloom / 100) * 0.36);
     ctx.drawImage(bloomCanvas, 0, 0, w, h);
     ctx.restore();
+  }
+
+  // Full AI Makeup Overlay (Eyeshadow, Eyeliner, Lashes, Eyebrows, Contact Lenses, Catchlight)
+  applyFullMakeupOverlay(ctx, w, h, config.makeup, config.reshape?.points);
+
+  // Automatic Sky Replacement & Diagonal Sunlight God Rays (respects foreground portrait mask)
+  if ((config.skyPreset && config.skyPreset !== "none" && config.skyStrength > 0) || (config.sunbeamIntensity ?? 0) > 0) {
+    applySkyAndSunbeams(
+      baseCanvas,
+      config.skyPreset ?? "none",
+      config.skyStrength ?? 0,
+      config.sunbeamIntensity ?? 0,
+      portraitMask
+    );
   }
 
   // Smart Subject Cutout, Transparent PNG & Pro Cutout Effects
@@ -1101,13 +1320,27 @@ export function renderBeautyCanvas(
 
     // Atmospheric Overlay Effects
     drawEffectOverlay(ctx, w, h, config);
+
+    // Client-side Artistic Style Engine (Anime Ink, Watercolor, Pencil Sketch, Oil Paint, Pop Art)
+    if (config.artStyle && config.artStyle !== "none" && (config.artStyleStrength ?? 0) > 0) {
+      applyArtisticStyle(baseCanvas, config.artStyle, config.artStyleStrength ?? 78);
+    }
   }
+
+  // Freehand Neon / Glitter / Heart Doodles & Draggable 3D Stickers / Artistic Text
+  drawDoodlesAndStickers(ctx, w, h, config.doodles, config.stickers);
 
   // Frame & Caption (skip solid frame wrapper on transparent PNG export)
   if (isTransparentCutout && options.mode === "export") {
     return baseCanvas;
   }
-  return applyFrameAndCaption(baseCanvas, config);
+  const framedCanvas = applyFrameAndCaption(baseCanvas, config);
+
+  // Photography Signature & EXIF Watermark Frame
+  if (config.watermark?.enabled) {
+    applyWatermarkFrame(framedCanvas, config.watermark);
+  }
+  return framedCanvas;
 }
 
 /**

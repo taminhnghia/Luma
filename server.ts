@@ -427,6 +427,138 @@ async function startServer() {
     }
   });
 
+  // FREE AI Hair, Makeup & Style Consultant using gemini-4-hydrogen
+  app.post("/api/ai/stylist", async (req, res) => {
+    const clientIp = req.ip || "unknown";
+    const rl = checkRateLimit(`stylist:${clientIp}`);
+    if (!rl.allowed) {
+      res.status(429).json({
+        error: `Bạn gửi yêu cầu quá nhanh. Vui lòng thử lại sau ${rl.retryAfterSec} giây.`,
+      });
+      return;
+    }
+
+    try {
+      const { imageDataUrl } = req.body as { imageDataUrl?: string };
+      if (!imageDataUrl || typeof imageDataUrl !== "string") {
+        res.status(400).json({ error: "Cần cung cấp ảnh chân dung để AI tư vấn." });
+        return;
+      }
+      const parsed = parseBase64DataUrl(imageDataUrl);
+      if (!parsed) {
+        res.status(400).json({ error: "Định dạng ảnh không hợp lệ." });
+        return;
+      }
+
+      const VALID_HAIR = [
+        "natural",
+        "ash_brown",
+        "milk_tea",
+        "rose_pink",
+        "smoke_gray",
+        "wine_red",
+        "midnight_blue",
+        "platinum_gold",
+        "lavender",
+      ];
+      const VALID_LIP = ["rose", "peach", "terracotta", "cherry", "berry", "coral"];
+
+      const ai = getGeminiClient();
+      const interaction = await ai.interactions.create({
+        model: "gemini-4-hydrogen",
+        system_instruction:
+          "Bạn là chuyên gia tạo mẫu tóc, trang điểm và stylist thời trang chuyên nghiệp của LumaSnap Studio. Hãy phân tích dáng khuôn mặt, tông da (undertone) trong bức ảnh và gợi ý màu tóc, kiểu tóc, tông son, tạo khối và phong cách trang phục/ảnh thẻ phù hợp nhất bằng tiếng Việt tự nhiên, súc tích.",
+        input: [
+          {
+            type: "image",
+            mime_type: parsed.mimeType,
+            data: parsed.data,
+          },
+          {
+            type: "text",
+            text: `Phân tích gương mặt và đề xuất diện mạo hoàn hảo. Chọn recommendedHairTone trong [${VALID_HAIR.join(", ")}], recommendedLipTone trong [${VALID_LIP.join(", ")}], và recommendedFilterId trong [${VALID_FILTER_IDS.join(", ")}]. Trả về JSON đúng schema.`,
+          },
+        ],
+        generation_config: { thinking_level: "low" },
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: {
+            type: "object",
+            properties: {
+              faceShapeVi: { type: "string", description: "Dáng mặt ngắn gọn (vd: Trái xoan, Mặt tròn thanh tú)" },
+              undertoneVi: { type: "string", description: "Tông da (vd: Tông ấm sáng, Trung tính trong trẻo)" },
+              hairAdviceVi: { type: "string", description: "1-2 câu gợi ý kiểu tóc & màu nhuộm hợp nhất." },
+              outfitAdviceVi: { type: "string", description: "1-2 câu gợi ý màu trang phục & phông chụp ảnh thẻ/lookbook." },
+              recommendedHairTone: { type: "string" },
+              recommendedLipTone: { type: "string" },
+              recommendedFilterId: { type: "string" },
+              hairColorStrength: { type: "integer" },
+              hairShine: { type: "integer" },
+              lipTint: { type: "integer" },
+              rosyGlow: { type: "integer" },
+              contour: { type: "integer" },
+            },
+            required: [
+              "faceShapeVi",
+              "undertoneVi",
+              "hairAdviceVi",
+              "outfitAdviceVi",
+              "recommendedHairTone",
+              "recommendedLipTone",
+              "recommendedFilterId",
+              "hairColorStrength",
+              "hairShine",
+              "lipTint",
+              "rosyGlow",
+              "contour",
+            ],
+          },
+        },
+        store: false,
+      });
+
+      const rawText = interaction.output_text?.trim();
+      if (!rawText) {
+        res.status(502).json({ error: "AI Stylist chưa trả về kết quả." });
+        return;
+      }
+      const d = JSON.parse(rawText);
+      const hairTone = VALID_HAIR.includes(d.recommendedHairTone)
+        ? d.recommendedHairTone
+        : "ash_brown";
+      const lipTone = VALID_LIP.includes(d.recommendedLipTone) ? d.recommendedLipTone : "rose";
+      const filterId = VALID_FILTER_IDS.includes(d.recommendedFilterId)
+        ? d.recommendedFilterId
+        : "seoul_dew";
+
+      res.json({
+        faceShapeVi: String(d.faceShapeVi || "Cân đối thanh tú"),
+        undertoneVi: String(d.undertoneVi || "Sáng tự nhiên"),
+        hairAdviceVi: String(d.hairAdviceVi || "Tông nâu lạnh hoặc trà sữa giúp tôn làn da sáng mịn."),
+        outfitAdviceVi: String(d.outfitAdviceVi || "Sơ mi trắng, kem pastel hoặc vest tối giản rất hợp khung hình."),
+        recommendedHairTone: hairTone,
+        recommendedLipTone: lipTone,
+        recommendedFilterId: filterId,
+        adjustments: {
+          hairTone,
+          hairColorStrength: clampNum(d.hairColorStrength, 25, 78, 52),
+          hairShine: clampNum(d.hairShine, 20, 75, 44),
+          lipTone,
+          lipTint: clampNum(d.lipTint, 20, 65, 38),
+          rosyGlow: clampNum(d.rosyGlow, 10, 40, 22),
+          contour: clampNum(d.contour, 15, 55, 28),
+          filterId,
+          filterStrength: 62,
+        },
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Lỗi AI Stylist";
+      console.error("[/api/ai/stylist]", msg);
+      res.status(500).json({ error: msg });
+    }
+  });
+
   if (!isProd) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({

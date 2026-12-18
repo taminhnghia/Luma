@@ -330,6 +330,58 @@ export function renderVideoReelFrame(
         ctx.restore();
       }
     }
+  } else if (style === "infiniteZoom") {
+    // Seamless multi-layer nested Infinite Zoom tunnel (60fps)
+    const frames =
+      sources.slideshowFrames && sources.slideshowFrames.length > 0
+        ? sources.slideshowFrames.filter(Boolean)
+        : [sources.editedCanvas];
+    const count = frames.length;
+    const totalCycles = Math.max(2, count);
+    const cyclePos = t * totalCycles;
+    const baseIdx = Math.floor(cyclePos);
+    const frac = cyclePos - baseIdx;
+    const smoothFrac = easeInOutCubic(frac);
+
+    // Outer full-bleed background frame zooming gently outward
+    const outerImg = frames[baseIdx % count];
+    const outerScale = 1.0 + smoothFrac * 1.45;
+    drawCoverImage(ctx, outerImg, w, h, outerScale, 0, 0);
+
+    // Nested inner layers expanding seamlessly from center
+    const layers = 3;
+    for (let l = 1; l <= layers; l++) {
+      const layerImg = frames[(baseIdx + l) % count];
+      const progress = Math.pow(0.42, l - smoothFrac);
+      const lw = w * progress;
+      const lh = h * progress;
+      const lx = (w - lw) / 2;
+      const ly = (h - lh) / 2;
+      const radius = Math.max(6, Math.round(minSide * 0.025 * progress));
+
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, Math.max(0, (progress - 0.05) * 4.5));
+      ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+      ctx.shadowBlur = Math.round(minSide * 0.04 * progress);
+
+      ctx.beginPath();
+      roundRect(ctx, lx, ly, lw, lh, radius);
+      ctx.clip();
+
+      const sW = "naturalWidth" in layerImg ? layerImg.naturalWidth || layerImg.width : layerImg.width;
+      const sH = "naturalHeight" in layerImg ? layerImg.naturalHeight || layerImg.height : layerImg.height;
+      const sc = Math.max(lw / sW, lh / sH);
+      const dw = sW * sc;
+      const dh = sH * sc;
+      ctx.drawImage(layerImg, lx + (lw - dw) / 2, ly + (lh - dh) / 2, dw, dh);
+
+      // Subtle luminous border separating nested frames
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
+      ctx.lineWidth = Math.max(1.5, Math.round(minSide * 0.004 * progress));
+      roundRect(ctx, lx, ly, lw, lh, radius);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   // Optional bottom caption overlay (skip for polaroidDrop where it's already printed on the card)

@@ -150,6 +150,129 @@ export function hasAiPortraitMask(source: HTMLImageElement | HTMLCanvasElement):
   return neuralMaskCache.has(source);
 }
 
+export function getAiPortraitMask(
+  source: HTMLImageElement | HTMLCanvasElement
+): NeuralMaskData | null {
+  return neuralMaskCache.get(source) ?? null;
+}
+
+const hairMaskCache = new WeakMap<HTMLImageElement | HTMLCanvasElement, NeuralMaskData>();
+const hairMaskPromises = new WeakMap<
+  HTMLImageElement | HTMLCanvasElement,
+  Promise<NeuralMaskData | null>
+>();
+let hairSegmenterPromise: Promise<import("@mediapipe/tasks-vision").ImageSegmenter | null> | null =
+  null;
+
+async function getHairSegmenter(): Promise<
+  import("@mediapipe/tasks-vision").ImageSegmenter | null
+> {
+  if (!hairSegmenterPromise) {
+    hairSegmenterPromise = (async () => {
+      try {
+        const visionMod = await import("@mediapipe/tasks-vision");
+        const wasmFileset = await visionMod.FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22/wasm"
+        );
+        try {
+          return await visionMod.ImageSegmenter.createFromOptions(wasmFileset, {
+            baseOptions: {
+              modelAssetPath:
+                "https://storage.googleapis.com/mediapipe-models/image_segmenter/hair_segmenter/float32/latest/hair_segmenter.tflite",
+              delegate: "GPU",
+            },
+            runningMode: "IMAGE",
+            outputCategoryMask: false,
+            outputConfidenceMasks: true,
+          });
+        } catch {
+          return await visionMod.ImageSegmenter.createFromOptions(wasmFileset, {
+            baseOptions: {
+              modelAssetPath:
+                "https://storage.googleapis.com/mediapipe-models/image_segmenter/hair_segmenter/float32/latest/hair_segmenter.tflite",
+              delegate: "CPU",
+            },
+            runningMode: "IMAGE",
+            outputCategoryMask: false,
+            outputConfidenceMasks: true,
+          });
+        }
+      } catch {
+        return null;
+      }
+    })();
+  }
+  return hairSegmenterPromise;
+}
+
+/**
+ * Lazily runs MediaPipe neural Hair Segmentation (100% free client-side)
+ * and caches a crisp hair probability mask for instant salon hair dye & gloss.
+ */
+export async function ensureAiHairMask(
+  source: HTMLImageElement | HTMLCanvasElement
+): Promise<boolean> {
+  if (hairMaskCache.has(source)) return true;
+  let pending = hairMaskPromises.get(source);
+  if (!pending) {
+    pending = (async () => {
+      const segmenter = await getHairSegmenter();
+      if (!segmenter) return null;
+      try {
+        const srcW =
+          source instanceof HTMLImageElement ? source.naturalWidth || source.width : source.width;
+        const srcH =
+          source instanceof HTMLImageElement ? source.naturalHeight || source.height : source.height;
+        if (srcW < 4 || srcH < 4) return null;
+
+        const maxSide = 384;
+        const scale = Math.min(1, maxSide / Math.max(srcW, srcH));
+        const w = Math.max(32, Math.round(srcW * scale));
+        const h = Math.max(32, Math.round(srcH * scale));
+        const tmp = document.createElement("canvas");
+        tmp.width = w;
+        tmp.height = h;
+        tmp.getContext("2d")!.drawImage(source, 0, 0, w, h);
+
+        const result = segmenter.segment(tmp);
+        const masks = result.confidenceMasks;
+        if (!masks || masks.length === 0) {
+          result.close();
+          return null;
+        }
+        // Hair segmenter outputs [background, hair]
+        const hairMask = masks.length >= 2 ? masks[1] : masks[0];
+        const raw = hairMask.getAsFloat32Array();
+        const probs = new Float32Array(raw.length);
+        probs.set(raw);
+        const maskData: NeuralMaskData = {
+          width: hairMask.width,
+          height: hairMask.height,
+          probs,
+        };
+        result.close();
+        hairMaskCache.set(source, maskData);
+        return maskData;
+      } catch {
+        return null;
+      }
+    })();
+    hairMaskPromises.set(source, pending);
+  }
+  const resolved = await pending;
+  return resolved !== null;
+}
+
+export function hasAiHairMask(source: HTMLImageElement | HTMLCanvasElement): boolean {
+  return hairMaskCache.has(source);
+}
+
+export function getAiHairMask(
+  source: HTMLImageElement | HTMLCanvasElement
+): { width: number; height: number; probs: Float32Array } | null {
+  return hairMaskCache.get(source) ?? null;
+}
+
 function skinCue(r: number, g: number, b: number): number {
   const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
   const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;

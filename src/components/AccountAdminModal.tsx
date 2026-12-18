@@ -10,7 +10,6 @@ import {
   Quote,
   Search,
   Shield,
-  ShieldCheck,
   Sparkles,
   Trash2,
   UserCheck,
@@ -356,9 +355,11 @@ export default function AccountAdminModal({
         {/* Header */}
         <div className="shrink-0 px-4 py-3.5 border-b border-zinc-800/80 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-rose-500/15 text-rose-400 flex items-center justify-center">
-              {isAdmin ? <ShieldCheck className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
-            </div>
+            <img
+              src="/logo.jpg"
+              alt="LumaSnap Studio"
+              className="w-9 h-9 rounded-xl object-cover ring-1 ring-white/15 shrink-0"
+            />
             <div>
               <h2 className="text-sm font-semibold text-white">
                 {isAdmin ? "Tài Khoản & Quản Trị CMS" : "Tài Khoản Thành Viên"}
@@ -416,8 +417,28 @@ export default function AccountAdminModal({
             </div>
           ) : !firebaseUser ? (
             /* Logged-Out Member Registration / Sign-In Card */
-            <div className="py-4 space-y-5 text-center max-w-md mx-auto">
-              <div className="space-y-2">
+            <div className="py-2 space-y-4 text-center max-w-md mx-auto">
+              <div className="relative rounded-2xl overflow-hidden border border-zinc-800/90 aspect-[16/9]">
+                <img
+                  src="/og-thumbnail.jpg"
+                  alt="LumaSnap Studio"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#111115] via-[#111115]/25 to-transparent" />
+                <div className="absolute bottom-3 left-3 flex items-center gap-2.5 text-left">
+                  <img
+                    src="/logo.jpg"
+                    alt="LumaSnap Studio"
+                    className="w-10 h-10 rounded-xl object-cover ring-1 ring-white/25 shadow-lg shrink-0"
+                  />
+                  <div>
+                    <p className="text-sm font-semibold text-white leading-tight">LumaSnap Studio</p>
+                    <p className="text-[11px] text-zinc-300">Không gian ảnh AI &amp; thành viên</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
                 <h3 className="text-base font-semibold text-white">
                   Đăng ký thành viên LumaSnap Studio
                 </h3>
@@ -463,18 +484,12 @@ export default function AccountAdminModal({
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-zinc-900/80 border border-zinc-800">
                 <div className="flex items-center gap-3 min-w-0">
-                  {memberProfile?.photoURL ? (
-                    <img
-                      src={memberProfile.photoURL}
-                      alt={memberProfile.displayName}
-                      referrerPolicy="no-referrer"
-                      className="w-12 h-12 rounded-full object-cover border border-zinc-700 shrink-0"
-                    />
-                  ) : (
-                    <div className="w-12 h-12 rounded-full bg-rose-500/20 text-rose-300 font-semibold flex items-center justify-center shrink-0">
-                      {(memberProfile?.displayName || "U").charAt(0).toUpperCase()}
-                    </div>
-                  )}
+                  <img
+                    src={memberProfile?.photoURL || "/avatar.jpg"}
+                    alt={memberProfile?.displayName || "Thành viên"}
+                    referrerPolicy="no-referrer"
+                    className="w-12 h-12 rounded-full object-cover border border-zinc-700 shrink-0"
+                  />
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <p className="text-sm font-semibold text-white truncate">
@@ -587,32 +602,40 @@ export default function AccountAdminModal({
                       key={m.uid}
                       className="p-3 rounded-xl bg-zinc-900/90 border border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-xs font-semibold text-white truncate">
-                            {m.displayName}
-                          </span>
-                          {m.role === "admin" && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-semibold">
-                              Admin
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <img
+                          src={m.photoURL || "/avatar.jpg"}
+                          alt={m.displayName}
+                          referrerPolicy="no-referrer"
+                          className="w-9 h-9 rounded-full object-cover border border-zinc-700 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-semibold text-white truncate">
+                              {m.displayName}
                             </span>
-                          )}
-                          <span
-                            className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
-                              m.plan === "pro"
-                                ? "bg-amber-500/20 text-amber-300"
-                                : "bg-zinc-800 text-zinc-400"
-                            }`}
-                          >
-                            {m.plan.toUpperCase()}
-                          </span>
-                          {m.status === "suspended" && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-300">
-                              Tạm khóa
+                            {m.role === "admin" && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-semibold">
+                                Admin
+                              </span>
+                            )}
+                            <span
+                              className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
+                                m.plan === "pro"
+                                  ? "bg-amber-500/20 text-amber-300"
+                                  : "bg-zinc-800 text-zinc-400"
+                              }`}
+                            >
+                              {m.plan.toUpperCase()}
                             </span>
-                          )}
+                            {m.status === "suspended" && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-300">
+                                Tạm khóa
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-zinc-400 truncate mt-0.5">{m.email}</p>
                         </div>
-                        <p className="text-[11px] text-zinc-400 truncate mt-0.5">{m.email}</p>
                       </div>
 
                       <div className="flex items-center gap-1.5 flex-wrap shrink-0">

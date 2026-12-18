@@ -127,6 +127,53 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidCommunityPreset(data, presetId) {
+      return data.keys().hasAll([
+          'id', 'name', 'description', 'authorUid', 'authorName',
+          'swatchStart', 'swatchEnd', 'filterId', 'filterStrength',
+          'skinSmooth', 'skinBright', 'rosyGlow', 'bloom',
+          'exposure', 'contrast', 'warmth', 'saturation', 'artStyle',
+          'likesCount', 'published', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'description', 'authorUid', 'authorName',
+          'swatchStart', 'swatchEnd', 'filterId', 'filterStrength',
+          'skinSmooth', 'skinBright', 'rosyGlow', 'bloom',
+          'exposure', 'contrast', 'warmth', 'saturation', 'artStyle',
+          'likesCount', 'published', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == presetId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 48
+        && data.description is string && data.description.size() <= 140
+        && isValidId(data.authorUid)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && isHexColor(data.swatchStart)
+        && isHexColor(data.swatchEnd)
+        && isValidId(data.filterId) && data.filterId.size() <= 40
+        && data.filterStrength is number && data.filterStrength >= 0 && data.filterStrength <= 100
+        && data.skinSmooth is number && data.skinSmooth >= 0 && data.skinSmooth <= 100
+        && data.skinBright is number && data.skinBright >= 0 && data.skinBright <= 100
+        && data.rosyGlow is number && data.rosyGlow >= 0 && data.rosyGlow <= 100
+        && data.bloom is number && data.bloom >= 0 && data.bloom <= 100
+        && data.exposure is number && data.exposure >= -50 && data.exposure <= 50
+        && data.contrast is number && data.contrast >= -50 && data.contrast <= 50
+        && data.warmth is number && data.warmth >= -50 && data.warmth <= 50
+        && data.saturation is number && data.saturation >= -50 && data.saturation <= 50
+        && data.artStyle in ['none', 'anime_ink', 'watercolor', 'pencil_sketch', 'oil_paint', 'pop_art']
+        && data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 1000000
+        && data.published is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommunityPresetLike(data, presetId, userId) {
+      return data.keys().hasAll(['uid', 'presetId', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'presetId', 'createdAt'])
+        && isValidId(data.uid) && data.uid == userId
+        && isValidId(data.presetId) && data.presetId == presetId
+        && data.createdAt is timestamp;
+    }
+
     // --- Collection: users (PII-isolated Member Accounts) ---
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -268,6 +315,86 @@ service cloud.firestore {
         ]);
 
       allow delete: if isValidId(bannerId) && isAdmin();
+    }
+
+    // --- Collection: community_presets (Public Member Color Recipe Hub) ---
+    match /community_presets/{presetId} {
+      allow get: if isValidId(presetId)
+        && (existing().published == true || isAdmin() || (isVerifiedUser() && existing().authorUid == request.auth.uid));
+      allow list: if existing().published == true || isAdmin() || (isVerifiedUser() && existing().authorUid == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(presetId)
+        && isValidCommunityPreset(incoming(), presetId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(presetId)
+        && isValidCommunityPreset(incoming(), presetId)
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Owner or Admin updating recipe title/description/visibility
+          (
+            (existing().authorUid == request.auth.uid || isAdmin())
+            && incoming().likesCount == existing().likesCount
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'description', 'published', 'updatedAt'
+            ])
+          )
+          ||
+          // Tier 2: Verified member liking a published recipe atomically with /likes/{uid}
+          (
+            existing().published == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount + 1
+            && !exists(/databases/$(database)/documents/community_presets/$(presetId)/likes/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/community_presets/$(presetId)/likes/$(request.auth.uid))
+          )
+          ||
+          // Tier 3: Verified member unliking a published recipe atomically with /likes/{uid}
+          (
+            existing().published == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount - 1
+            && exists(/databases/$(database)/documents/community_presets/$(presetId)/likes/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/community_presets/$(presetId)/likes/$(request.auth.uid))
+          )
+        );
+
+      allow delete: if isValidId(presetId)
+        && (isAdmin() || (isVerifiedUser() && existing().authorUid == request.auth.uid));
+
+      // --- Subcollection: likes (Idempotent per-user like markers) ---
+      match /likes/{userId} {
+        allow get: if isValidId(presetId) && isValidId(userId) && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isVerifiedUser()
+          && isValidId(presetId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidCommunityPresetLike(incoming(), presetId, userId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/community_presets/$(presetId))
+          && getAfter(/databases/$(database)/documents/community_presets/$(presetId)).data.likesCount
+            == get(/databases/$(database)/documents/community_presets/$(presetId)).data.likesCount + 1;
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(presetId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/community_presets/$(presetId))
+          && getAfter(/databases/$(database)/documents/community_presets/$(presetId)).data.likesCount
+            == get(/databases/$(database)/documents/community_presets/$(presetId)).data.likesCount - 1;
+      }
     }
   }
 }

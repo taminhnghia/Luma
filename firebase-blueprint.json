@@ -250,6 +250,146 @@
         }
       },
       "required": ["id", "title", "message", "published", "authorUid", "createdAt", "updatedAt"]
+    },
+    "CommunityPreset": {
+      "title": "CommunityPreset",
+      "description": "Public member-shared beauty and color grading recipe in LumaSnap Studio Community Hub.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "swatchStart": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "swatchEnd": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "filterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "filterStrength": {
+          "type": "number"
+        },
+        "skinSmooth": {
+          "type": "number"
+        },
+        "skinBright": {
+          "type": "number"
+        },
+        "rosyGlow": {
+          "type": "number"
+        },
+        "bloom": {
+          "type": "number"
+        },
+        "exposure": {
+          "type": "number"
+        },
+        "contrast": {
+          "type": "number"
+        },
+        "warmth": {
+          "type": "number"
+        },
+        "saturation": {
+          "type": "number"
+        },
+        "artStyle": {
+          "type": "string",
+          "enum": ["none", "anime_ink", "watercolor", "pencil_sketch", "oil_paint", "pop_art"]
+        },
+        "likesCount": {
+          "type": "integer"
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "authorUid",
+        "authorName",
+        "swatchStart",
+        "swatchEnd",
+        "filterId",
+        "filterStrength",
+        "skinSmooth",
+        "skinBright",
+        "rosyGlow",
+        "bloom",
+        "exposure",
+        "contrast",
+        "warmth",
+        "saturation",
+        "artStyle",
+        "likesCount",
+        "published",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityPresetLike": {
+      "title": "CommunityPresetLike",
+      "description": "Idempotent per-user like record for a CommunityPreset document.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "presetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "presetId", "createdAt"]
     }
   },
   "firestore": {
@@ -272,6 +412,14 @@
     "/cms_announcements/{bannerId}": {
       "schema": { "$ref": "#/entities/CmsAnnouncement" },
       "description": "Admin CMS studio announcements; published docs are readable by all, managed by admins."
+    },
+    "/community_presets/{presetId}": {
+      "schema": { "$ref": "#/entities/CommunityPreset" },
+      "description": "Member-shared public beauty and color recipes with atomic like counter integrity."
+    },
+    "/community_presets/{presetId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/CommunityPresetLike" },
+      "description": "Per-user idempotent like marker synced atomically with parent likesCount."
     }
   }
 }
